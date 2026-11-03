@@ -1,6 +1,6 @@
 # AI Office
 
-Version: **0.8.1**
+Version: **0.8.2**
 Source of Truth: [tomy9729/ai-office](https://github.com/tomy9729/ai-office)
 
 AI Office는 대표(User)의 요청을 업무 조율자(Main)가 분석하고 필요한 담당자(Sub Agent)와 함께 수행하는 수평 원팀입니다. Main은 상사가 아니며 역할과 모델에 서열을 두지 않습니다. 회사·프로젝트 지식은 외부 Plugin, Skill 또는 프로젝트 AGENTS.md에 둡니다.
@@ -29,7 +29,7 @@ Main은 항상 Planner 관점의 요구사항 정의·직접 질문과 요구 �
 
 ## Workflow와 Execution Plan
 
-요청 → Main의 상시 요구사항 정의·질문 → 필요 시 복잡한 분석만 Planner 위임 → Main 담당자 배정 → 수행·리뷰·검증 → Main 통합 → 보고·기록 순서로 진행합니다. 명확한 요청은 Main이 PLANNER_PASS로 즉시 통과시키고, 중요한 모호함은 Main이 직접 확인합니다. 별도 Planner는 복잡한 요구사항 분석을 분리할 때 선택합니다. NEED_INFO는 의존 구현만 보류하며 독립 조사·작업은 계속합니다. Main은 READY 요약 후 내부 실행 기준을 정리하며 child 인계 양식을 매번 사용자에게 출력하지 않습니다. 위임한 Planner의 READY 요약·명세, Main 질문 중계와 재질문 예시는 [Planner 운영](references/planner.md), 필수 경계는 [Planner Gate](SKILL.md#planner-gate)를 따릅니다. Planner 상태는 기존 업무·전체 metadata와 분리합니다. 업무량과 위험을 독립적으로 판단합니다. 테스트가 필요 없는 작은 변경은 Implementer 한 명으로 처리할 수 있고, 검증이 필요하면 TestPlanner·TestExecutor·QA를 위험에 따라 선택하되 책임 owner를 합치지 않습니다. 최소 절차·독립 리뷰·QA 선택 기준은 [SKILL.md](SKILL.md#최소-절차와-검증-선택), 팀 예시는 [teams.md](references/teams.md)를 참고합니다.
+요청 → Main의 상시 요구사항 정의·질문 → 필요 시 복잡한 분석만 Planner 위임 → Main 담당자 배정 → 수행·리뷰·검증 → Main 통합 → 보고·기록 순서로 진행합니다. 명확한 요청은 Main이 PLANNER_PASS로 즉시 통과시키고, 중요한 모호함은 Main이 직접 확인합니다. 별도 Planner는 복잡한 요구사항 분석을 분리할 때 선택합니다. NEED_INFO는 의존 구현만 보류하며 독립 조사·작업은 계속합니다. Main은 READY 요약 후 내부 실행 기준을 정리하며 child 인계 양식을 매번 사용자에게 출력하지 않습니다. 위임한 Planner의 READY 요약·명세, Main 질문 중계와 재질문 예시는 [Planner 운영](references/planner.md), 필수 경계는 [Planner Gate](SKILL.md#planner-gate)를 따릅니다. Planner 상태는 기존 업무·전체 metadata와 분리합니다. 업무량과 내부 배정 전략을 독립적으로 판단합니다. Main은 구현 난이도·영향 범위·불확실성·실패 위험을 각각 1~3점으로 판단해 LOW/MEDIUM/HIGH 전략을 선택하고, 실패 위험 3점은 합계와 무관하게 HIGH로 처리합니다. 점수는 내부 판단에만 쓰며 기존 필수 검증·독립성과 모델 선택 기준을 유지합니다. Explorer의 근거는 Main을 통해 필요한 후속 역할에 전달하고, 부족하거나 변경으로 무효화된 부분만 추가 확인합니다. 테스트가 필요 없는 작은 변경은 Implementer 한 명으로 처리할 수 있고, 검증이 필요하면 TestPlanner·TestExecutor·QA를 위험에 따라 선택하되 책임 owner를 합치지 않습니다. 최소 절차·독립 리뷰·QA 선택 기준은 [SKILL.md](SKILL.md#최소-절차와-검증-선택), 팀 예시는 [teams.md](references/teams.md)를 참고합니다.
 
 Plan Mode 최종 계획은 `<proposed_plan>` 안의 `AI OFFICE · WORK ORDER`로 작성합니다. 크기에 맞는 양식은 [templates.md](references/templates.md#plan-mode-업무-계획서), 실행 경계와 선택 규칙은 [SKILL.md](SKILL.md#plan-mode-업무-계획서)가 원본입니다.
 
@@ -63,6 +63,8 @@ python scripts/generate_dashboard.py --workspace /path/to/workspace --timezone A
 ```
 
 Report·INDEX·필요한 Decision 저장 뒤 실행합니다. `--date`는 스냅샷 기간의 기준일이고 기본값은 지정 timezone의 현재 날짜입니다. 해당 일·주·월 파일 하나씩을 갱신합니다. DB·서버·watcher·실시간 Agent 상태 수집은 추가하지 않습니다. 상세 규칙과 제한은 [Workspace 규칙](references/workspace.md), metadata 예시는 [템플릿](references/templates.md)을 따릅니다.
+
+0.8.2는 내부 위험 기반 배정 기준과 Explorer → Main → 후속 역할의 조사 재사용을 기존 절차에 통합한 PATCH 변경입니다. 새 역할·문서·metadata 없이 필수 검증·역할 독립성·모델 선택 기준을 유지합니다.
 
 0.8.1은 역할 정의에서 변동 가능한 모델 ID를 제거하고, Main의 생성 전 지원·역량·비용·명시 effort 확인 gate와 테스트 역할별 동적 모델 선택 조건을 추가한 PATCH 변경입니다. 0.8.0은 TestPlanner/TestExecutor를 추가해 테스트 설계·실행을 분리하고, QA의 증거 기반 최종 판단·Debugger의 실패 분석 경계를 정의한 MINOR 변경입니다. 모델·browser·권한 제약은 [testing.md](references/testing.md)에 있습니다. 새 역할은 동기화 후 다음 세션에서 확인합니다.
 

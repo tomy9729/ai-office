@@ -17,7 +17,7 @@
 | QA | 계획·evidence·수용 기준 | 증거 해석과 최종 품질 판단 | 근거·제한을 Main에 반환 | 중복 계획·실행 금지 |
 | Specialist | Main의 제한된 전문 질문 | 전문 분석·권고 | Main에 반환 | 구현·테스트 설계/실행 없음 |
 
-기본 순서는 `Implementer → Reviewer → TestPlanner → TestExecutor → QA`지만 위험 기반으로 필요한 역할만 생성한다. 역할 간 책임을 합치지는 않는다. 같은 계획 버전에서 같은 실패가 반복되고 새 evidence가 없으면 멈추고 Main에 반환한다. Child는 다른 child를 생성하지 않고 Main을 통해 handoff한다.
+`Implementer → Reviewer → TestPlanner → TestExecutor → QA`는 선택한 역할 사이의 책임과 handoff 흐름이며 고정 팀이나 전 역할의 순차 생성을 뜻하지 않는다. 위험 기반으로 필요한 역할만 생성하되 책임을 합치지 않고, TestExecutor는 TestPlanner의 계획을 실행하며 QA는 실제 증거를 판단한다. 같은 계획 버전에서 같은 실패가 반복되고 새 evidence가 없으면 멈추고 Main에 반환한다. Child는 다른 child를 생성하지 않고 Main을 통해 handoff한다.
 
 ## TestPlanner 계약
 
