@@ -1,6 +1,6 @@
 # AI Office
 
-Version: **0.8.2**
+Version: **0.8.3**
 Source of Truth: [tomy9729/ai-office](https://github.com/tomy9729/ai-office)
 
 AI Office는 대표(User)의 요청을 업무 조율자(Main)가 분석하고 필요한 담당자(Sub Agent)와 함께 수행하는 수평 원팀입니다. Main은 상사가 아니며 역할과 모델에 서열을 두지 않습니다. 회사·프로젝트 지식은 외부 Plugin, Skill 또는 프로젝트 AGENTS.md에 둡니다.
@@ -63,6 +63,8 @@ python scripts/generate_dashboard.py --workspace /path/to/workspace --timezone A
 ```
 
 Report·INDEX·필요한 Decision 저장 뒤 실행합니다. `--date`는 스냅샷 기간의 기준일이고 기본값은 지정 timezone의 현재 날짜입니다. 해당 일·주·월 파일 하나씩을 갱신합니다. DB·서버·watcher·실시간 Agent 상태 수집은 추가하지 않습니다. 상세 규칙과 제한은 [Workspace 규칙](references/workspace.md), metadata 예시는 [템플릿](references/templates.md)을 따릅니다.
+
+0.8.3은 정의된 실행과 미해결 판단의 모델 선택을 구분하고, 독립 Reviewer의 모델 기준을 요구 역량에 맞춘 PATCH 변경입니다. 후보 예시는 [모델 선택 참고](references/model-selection.md)를 따릅니다.
 
 0.8.2는 내부 위험 기반 배정 기준과 Explorer → Main → 후속 역할의 조사 재사용을 기존 절차에 통합한 PATCH 변경입니다. 새 역할·문서·metadata 없이 필수 검증·역할 독립성·모델 선택 기준을 유지합니다.
 
@@ -180,6 +182,7 @@ ai-office/
 ├─ .gitignore
 ├─ .gitattributes
 ├─ roles/office-*.toml
+├─ references/model-selection.md
 ├─ references/planner.md
 ├─ references/testing.md
 ├─ references/teams.md
