@@ -1,0 +1,285 @@
+{
+  "schemaVersion": 1,
+  "runtime": {
+    "source": "2026-12-01 Codex collaboration.spawn_agent 도구 명세의 모델 및 reasoning effort 목록",
+    "supported": {
+      "gpt-6-luna": ["low", "medium", "high", "xhigh", "max"],
+      "gpt-5.6-luna": ["low", "medium", "high", "xhigh", "max"],
+      "gpt-6.1-terra": ["low", "medium", "high", "xhigh", "max", "ultra"],
+      "gpt-5.6-terra": ["low", "medium", "high", "xhigh", "max", "ultra"],
+      "gpt-5.6-sol": ["low", "medium", "high", "xhigh", "max", "ultra"],
+      "gpt-6-sol": ["low", "medium", "high", "xhigh", "max", "ultra"],
+      "gpt-6.1-sol": ["low", "medium", "high", "xhigh", "max", "ultra"],
+      "gpt-6.2-sol": ["low", "medium", "high", "xhigh", "max", "ultra"],
+      "gpt-6-astra": ["low", "medium", "high", "xhigh", "max", "ultra"],
+      "gpt-6.2-astra": ["low", "medium", "high", "xhigh", "max", "ultra"]
+    }
+  },
+  "assessment": {
+    "source": "2026-12-01 AI Office 초기 운영 평가. Codex 데스크톱 모델 선택기의 models_cache.json 모델군 설명, collaboration.spawn_agent 지원 effort, 업무 요구를 바탕으로 판단함. 비교 가능한 비용·성능 실측은 확보하지 못함.",
+    "criteria": [
+      "코딩 및 코드 이해",
+      "추론",
+      "복잡한 지시 준수",
+      "긴 컨텍스트",
+      "다중 파일 분석",
+      "도구 사용",
+      "응답 속도",
+      "토큰 및 사용량",
+      "런타임 사용 가능 여부"
+    ],
+    "profiles": [
+      {
+        "model": "gpt-6-luna",
+        "reasoning_effort": "low",
+        "tier": "T1",
+        "rationale": "경량 실행과 정형 작업"
+      },
+      {
+        "model": "gpt-6-luna",
+        "reasoning_effort": "medium",
+        "tier": "T2",
+        "rationale": "정형 작업보다 많은 지시 해석이 필요한 제한된 편집"
+      },
+      {
+        "model": "gpt-5.6-luna",
+        "reasoning_effort": "low",
+        "tier": "T1",
+        "rationale": "경량 실행과 정형 작업"
+      },
+      {
+        "model": "gpt-5.6-luna",
+        "reasoning_effort": "medium",
+        "tier": "T2",
+        "rationale": "정형 작업보다 많은 지시 해석이 필요한 제한된 편집"
+      },
+      {
+        "model": "gpt-6.1-terra",
+        "reasoning_effort": "low",
+        "tier": "T2",
+        "rationale": "범위가 명확한 수정 또는 화면 요소 해석"
+      },
+      {
+        "model": "gpt-6.1-terra",
+        "reasoning_effort": "medium",
+        "tier": "T3",
+        "rationale": "화면 해석을 포함하는 표준 구현과 도구 활용"
+      },
+      {
+        "model": "gpt-6.1-terra",
+        "reasoning_effort": "high",
+        "tier": "T3",
+        "rationale": "화면 해석을 포함하는 표준 구현과 도구 활용"
+      },
+      {
+        "model": "gpt-6.1-terra",
+        "reasoning_effort": "max",
+        "tier": "T4",
+        "rationale": "복잡한 화면과 다중 입력을 함께 검토하는 작업"
+      },
+      {
+        "model": "gpt-6.1-terra",
+        "reasoning_effort": "ultra",
+        "tier": "T4",
+        "rationale": "복잡한 화면과 다중 입력을 함께 검토하는 작업"
+      },
+      {
+        "model": "gpt-5.6-terra",
+        "reasoning_effort": "low",
+        "tier": "T2",
+        "rationale": "범위가 명확한 수정 또는 시각적 단서 해석"
+      },
+      {
+        "model": "gpt-5.6-terra",
+        "reasoning_effort": "medium",
+        "tier": "T3",
+        "rationale": "입력과 구현 범위가 정해진 일반 개발"
+      },
+      {
+        "model": "gpt-5.6-terra",
+        "reasoning_effort": "high",
+        "tier": "T3",
+        "rationale": "입력과 구현 범위가 정해진 일반 개발"
+      },
+      {
+        "model": "gpt-5.6-terra",
+        "reasoning_effort": "xhigh",
+        "tier": "T4",
+        "rationale": "더 긴 추론이 필요한 시각 및 다중 파일 분석"
+      },
+      {
+        "model": "gpt-5.6-sol",
+        "reasoning_effort": "low",
+        "tier": "T3",
+        "rationale": "일반적인 코드 이해·구현 및 도구 활용"
+      },
+      {
+        "model": "gpt-5.6-sol",
+        "reasoning_effort": "medium",
+        "tier": "T3",
+        "rationale": "일반적인 코드 이해·구현 및 도구 활용"
+      },
+      {
+        "model": "gpt-5.6-sol",
+        "reasoning_effort": "high",
+        "tier": "T4",
+        "rationale": "복잡한 구현과 다중 파일 코드 이해"
+      },
+      {
+        "model": "gpt-5.6-sol",
+        "reasoning_effort": "xhigh",
+        "tier": "T4",
+        "rationale": "복잡한 구현과 다중 파일 코드 이해"
+      },
+      {
+        "model": "gpt-6-sol",
+        "reasoning_effort": "low",
+        "tier": "T3",
+        "rationale": "일반적인 코드 이해·구현 및 도구 활용"
+      },
+      {
+        "model": "gpt-6-sol",
+        "reasoning_effort": "medium",
+        "tier": "T3",
+        "rationale": "일반적인 코드 이해·구현 및 도구 활용"
+      },
+      {
+        "model": "gpt-6-sol",
+        "reasoning_effort": "high",
+        "tier": "T4",
+        "rationale": "복잡한 구현과 다중 파일 코드 이해"
+      },
+      {
+        "model": "gpt-6-sol",
+        "reasoning_effort": "xhigh",
+        "tier": "T4",
+        "rationale": "복잡한 구현과 다중 파일 코드 이해"
+      },
+      {
+        "model": "gpt-6.1-sol",
+        "reasoning_effort": "low",
+        "tier": "T3",
+        "rationale": "일반적인 코드 이해·구현 및 도구 활용"
+      },
+      {
+        "model": "gpt-6.1-sol",
+        "reasoning_effort": "medium",
+        "tier": "T3",
+        "rationale": "일반적인 코드 이해·구현 및 도구 활용"
+      },
+      {
+        "model": "gpt-6.1-sol",
+        "reasoning_effort": "high",
+        "tier": "T4",
+        "rationale": "복잡한 구현과 다중 파일 코드 이해"
+      },
+      {
+        "model": "gpt-6.1-sol",
+        "reasoning_effort": "xhigh",
+        "tier": "T4",
+        "rationale": "복잡한 구현과 다중 파일 코드 이해"
+      },
+      {
+        "model": "gpt-6.2-sol",
+        "reasoning_effort": "low",
+        "tier": "T3",
+        "rationale": "일반적인 코드 이해·구현 및 도구 활용"
+      },
+      {
+        "model": "gpt-6.2-sol",
+        "reasoning_effort": "medium",
+        "tier": "T3",
+        "rationale": "일반적인 코드 이해·구현 및 도구 활용"
+      },
+      {
+        "model": "gpt-6.2-sol",
+        "reasoning_effort": "high",
+        "tier": "T4",
+        "rationale": "복잡한 구현과 다중 파일 코드 이해"
+      },
+      {
+        "model": "gpt-6.2-sol",
+        "reasoning_effort": "xhigh",
+        "tier": "T4",
+        "rationale": "복잡한 구현과 다중 파일 코드 이해"
+      },
+      {
+        "model": "gpt-6-astra",
+        "reasoning_effort": "low",
+        "tier": "T4",
+        "rationale": "비교적 짧은 추론으로 수행할 수 있는 복합 분석"
+      },
+      {
+        "model": "gpt-6-astra",
+        "reasoning_effort": "medium",
+        "tier": "T4",
+        "rationale": "비교적 짧은 추론으로 수행할 수 있는 복합 분석"
+      },
+      {
+        "model": "gpt-6-astra",
+        "reasoning_effort": "high",
+        "tier": "T5",
+        "rationale": "광범위한 영향도와 제약을 함께 검토하는 설계 및 분석"
+      },
+      {
+        "model": "gpt-6-astra",
+        "reasoning_effort": "xhigh",
+        "tier": "T5",
+        "rationale": "광범위한 영향도와 제약을 함께 검토하는 설계 및 분석"
+      },
+      {
+        "model": "gpt-6-astra",
+        "reasoning_effort": "max",
+        "tier": "T5",
+        "rationale": "광범위한 영향도와 제약을 함께 검토하는 설계 및 분석"
+      },
+      {
+        "model": "gpt-6-astra",
+        "reasoning_effort": "ultra",
+        "tier": "T5",
+        "rationale": "광범위한 영향도와 제약을 함께 검토하는 설계 및 분석"
+      },
+      {
+        "model": "gpt-6.2-astra",
+        "reasoning_effort": "low",
+        "tier": "T4",
+        "rationale": "비교적 짧은 추론으로 수행할 수 있는 복합 분석"
+      },
+      {
+        "model": "gpt-6.2-astra",
+        "reasoning_effort": "medium",
+        "tier": "T4",
+        "rationale": "비교적 짧은 추론으로 수행할 수 있는 복합 분석"
+      },
+      {
+        "model": "gpt-6.2-astra",
+        "reasoning_effort": "high",
+        "tier": "T5",
+        "rationale": "광범위한 영향도와 제약을 함께 검토하는 설계 및 분석"
+      },
+      {
+        "model": "gpt-6.2-astra",
+        "reasoning_effort": "xhigh",
+        "tier": "T5",
+        "rationale": "광범위한 영향도와 제약을 함께 검토하는 설계 및 분석"
+      },
+      {
+        "model": "gpt-6.2-astra",
+        "reasoning_effort": "max",
+        "tier": "T5",
+        "rationale": "광범위한 영향도와 제약을 함께 검토하는 설계 및 분석"
+      },
+      {
+        "model": "gpt-6.2-astra",
+        "reasoning_effort": "ultra",
+        "tier": "T5",
+        "rationale": "광범위한 영향도와 제약을 함께 검토하는 설계 및 분석"
+      }
+    ]
+  },
+  "observedExecutions": [
+    {"model": "gpt-6.2-sol", "reasoning_effort": "high", "source": "2026-12-01 Codex 구현 자식 세션 turn_context와 결과 확인"},
+    {"model": "gpt-6-astra", "reasoning_effort": "high", "source": "2026-12-01 Codex 독립 검토 자식 세션 turn_context와 결과 확인"},
+    {"model": "gpt-5.6-luna", "reasoning_effort": "low", "source": "2026-12-01 Codex 테스트 실행 자식 세션 turn_context와 결과 확인"}
+  ]
+}

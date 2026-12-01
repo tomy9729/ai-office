@@ -1,0 +1,173 @@
+const fs = require('node:fs');
+const path = require('node:path');
+const policy = require('../references/model-policy.json');
+
+const tierOrder = Object.keys(policy.tiers);
+const fixedTiers = new Map(Object.entries(policy.taskTypes).flatMap(
+  ([tier, tasks]) => Object.keys(tasks).map(taskType => [taskType, tier])
+));
+const rank = tier => tierOrder.indexOf(tier);
+const nonEmpty = value => typeof value === 'string' && value.trim().length > 0;
+const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+
+function requireValue(condition, message) {
+  if (!condition) throw new Error(message);
+}
+
+function readJson(filename) {
+  return JSON.parse(fs.readFileSync(filename, 'utf8').replace(/^\uFEFF/, ''));
+}
+
+function loadInventory(inventoryPath = path.join(__dirname, '../references/model-inventory.json')) {
+  return readJson(inventoryPath);
+}
+
+function assessedProfiles(inventory) {
+  requireValue(inventory?.schemaVersion === 1 && nonEmpty(inventory.runtime?.source) &&
+    object(inventory.runtime.supported), 'Invalid runtime inventory');
+  requireValue(nonEmpty(inventory.assessment?.source) &&
+    Array.isArray(inventory.assessment.profiles), 'Invalid profile assessment');
+
+  const supported = new Map(Object.entries(inventory.runtime.supported));
+  for (const [model, efforts] of supported) {
+    requireValue(nonEmpty(model) && Array.isArray(efforts) && efforts.length > 0 &&
+      efforts.every(nonEmpty) && new Set(efforts).size === efforts.length,
+    'Invalid effort list for model ' + model);
+  }
+  const assessed = new Set();
+  return inventory.assessment.profiles.filter(profile => {
+    requireValue(nonEmpty(profile?.model) && nonEmpty(profile.reasoning_effort) &&
+      rank(profile.tier) >= 0 && nonEmpty(profile.rationale), 'Invalid assessed profile');
+    const pairKey = JSON.stringify([profile.model, profile.reasoning_effort]);
+    requireValue(!assessed.has(pairKey), 'A model and effort pair has more than one assessment');
+    assessed.add(pairKey);
+    return supported.get(profile.model)?.includes(profile.reasoning_effort);
+  });
+}
+
+function resolveSelection(request, inventory = loadInventory()) {
+  requireValue(object(request), 'Selection must be an object');
+  requireValue((request.taskType != null) !== (request.taskTypes != null),
+    'Provide exactly one of taskType and taskTypes');
+  const taskTypes = request.taskType != null ? [request.taskType] : request.taskTypes;
+  requireValue(Array.isArray(taskTypes) && taskTypes.every(nonEmpty) &&
+    taskTypes.length >= (request.taskType != null ? 1 : 2) &&
+    new Set(taskTypes).size === taskTypes.length,
+  'Provide a task type or at least two distinct composite task types');
+
+  const unregisteredTasks = taskTypes.filter(type => !fixedTiers.has(type));
+  const {similarTaskType, compositeReason, risk, userOverride, promotion} = request;
+  if (similarTaskType != null) {
+    requireValue(unregisteredTasks.length === 1 && fixedTiers.has(similarTaskType),
+      'A similar task must be a registered type for the single unregistered task');
+  }
+  const componentTiers = taskTypes.map(type => (
+    fixedTiers.get(type) ?? fixedTiers.get(similarTaskType) ?? policy.defaultTier
+  ));
+  if (new Set(componentTiers).size > 1 || compositeReason != null) {
+    requireValue(taskTypes.length > 1 && nonEmpty(compositeReason) &&
+      Object.hasOwn(policy.compositeReasons, compositeReason),
+    'Mixed-tier tasks must be split or include an approved compositeReason');
+  }
+  const baseTier = componentTiers.reduce((highest, tier) => rank(tier) > rank(highest) ? tier : highest);
+  const taskType = taskTypes[componentTiers.indexOf(baseTier)];
+  const unregisteredTask = unregisteredTasks[0] ?? null;
+
+  if (risk != null) {
+    requireValue(object(risk) && policy.highRiskTaskTypes.includes(risk.taskType) &&
+      nonEmpty(risk.evidence), 'A high-risk classification requires a listed task type and evidence');
+  }
+  if (userOverride != null) {
+    requireValue(object(userOverride) &&
+      (userOverride.model != null || userOverride.tier != null) &&
+      (userOverride.model == null || nonEmpty(userOverride.model)) &&
+      (userOverride.tier == null || rank(userOverride.tier) >= 0) &&
+      (userOverride.reasoning_effort == null || nonEmpty(userOverride.reasoning_effort)) &&
+      nonEmpty(userOverride.evidence), 'A user override requires a valid model or tier and user request evidence');
+  }
+
+  const orderedDecisions = {
+    user_override: userOverride != null,
+    high_risk: risk != null,
+    fixed_mapping: taskTypes.length === 1 && unregisteredTask === null,
+    composite: taskTypes.length > 1,
+    similar_mapping: similarTaskType != null,
+    unregistered_default: true,
+  };
+  let decision = policy.precedence.find(rule => orderedDecisions[rule]);
+  let selectedTier = userOverride?.tier ?? fixedTiers.get(risk?.taskType) ?? baseTier;
+
+  if (promotion != null) {
+    requireValue(object(promotion) && nonEmpty(promotion.previousTaskType) &&
+      rank(promotion.previousTier) >= 0 && rank(promotion.tier) >= 0 &&
+      nonEmpty(promotion.reason) && Object.hasOwn(policy.promotionReasons, promotion.reason) &&
+      nonEmpty(promotion.evidence) && typeof promotion.reusedResult === 'boolean',
+    'Promotion requires the prior task and tier, target tier, permitted reason, evidence and reuse decision');
+
+    const previousBaseTier = fixedTiers.get(promotion.previousTaskType);
+    const tierIncrease = rank(promotion.tier) - rank(promotion.previousTier);
+    requireValue(tierIncrease > 0 && rank(promotion.tier) >= rank(selectedTier) &&
+      (previousBaseTier == null || rank(promotion.previousTier) >= rank(previousBaseTier)),
+    'A promotion must raise the prior tier and satisfy the current task mapping');
+    const reclassified = promotion.previousTaskType !== taskType;
+    requireValue(reclassified
+      ? fixedTiers.get(taskType) === promotion.tier
+      : tierIncrease === 1, 'Multi-tier promotion requires reclassification to a distinct mapped task');
+
+    requireValue(userOverride?.tier == null || userOverride.tier === promotion.tier,
+      'An explicit user tier must agree with the promotion tier');
+    if (userOverride == null) decision = reclassified ? 'reclassification' : 'promotion';
+    selectedTier = promotion.tier;
+  }
+
+  const explicitModel = userOverride?.model != null;
+  const modelOnlyOverride = explicitModel && userOverride.tier == null && promotion == null;
+  const candidates = assessedProfiles(inventory).filter(profile => (
+    (modelOnlyOverride || profile.tier === selectedTier) &&
+    (!explicitModel || profile.model === userOverride.model) &&
+    (userOverride?.reasoning_effort == null || profile.reasoning_effort === userOverride.reasoning_effort)
+  ));
+  if (modelOnlyOverride) {
+    const candidateTiers = new Set(candidates.map(profile => profile.tier));
+    selectedTier = candidateTiers.size === 1 ? candidates[0].tier : null;
+  }
+  return {
+    taskType, taskTypes, baseTier, selectedTier, decision,
+    unregisteredTask, unregisteredTasks, similarTaskType: similarTaskType ?? null,
+    compositeReason: compositeReason ?? null, risk: risk ?? null, promotion: promotion ?? null,
+    userOverride: userOverride ?? null, candidates,
+  };
+}
+
+function validateSelection(request, pair, inventory) {
+  const result = resolveSelection(request, inventory);
+  requireValue(nonEmpty(pair?.model) && nonEmpty(pair.reasoning_effort),
+    'An explicit model and reasoning_effort are required');
+  requireValue(result.candidates.length > 0,
+    'No supported assessed profile for the requested tier, model or effort');
+  const profile = result.candidates.find(candidate => (
+    candidate.model === pair.model && candidate.reasoning_effort === pair.reasoning_effort
+  ));
+  requireValue(profile,
+    'Model and reasoning_effort are ineligible for this selection. Use a supported assessed pair from candidates');
+  return {...result, selectedTier: profile.tier, model: profile.model, reasoning_effort: profile.reasoning_effort};
+}
+
+if (require.main === module) {
+  try {
+    const [command, selectionPath, inventoryPath, ...extra] = process.argv.slice(2);
+    requireValue(['candidates', 'validate'].includes(command) && selectionPath && extra.length === 0,
+      'Usage: node scripts/model-selection.cjs <candidates|validate> <selection.json> [inventory.json]');
+    const request = readJson(selectionPath);
+    const inventory = loadInventory(inventoryPath);
+    const result = command === 'candidates'
+      ? resolveSelection(request, inventory)
+      : validateSelection(request, request, inventory);
+    process.stdout.write(JSON.stringify(result, null, 2) + '\n');
+  } catch (err) {
+    process.stderr.write(err.message + '\n');
+    process.exitCode = 1;
+  }
+}
+
+module.exports = {loadInventory, resolveSelection, validateSelection};

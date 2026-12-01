@@ -129,9 +129,9 @@ M의 내용에 필요한 항목만 확장한다. 아키텍처·병렬·독립 �
 
 ## 담당자 목록 이름과 생성 인자 예시
 
-기본 선택은 현재 runtime에서 사용 가능하고 task에 충분한 최소 비용 모델입니다. 해결되지 않은 실질 판단에는 필요한 추론 역량을 확인하고, 독립 판단 Reviewer는 중간 이상 역량 후보를 고릅니다. TestPlanner/TestExecutor의 세부 조건과 생성 전 확인은 [SKILL.md 모델 규칙](../SKILL.md#모델-선택과-재작업)을 따릅니다. Main은 현재 지원·계정 사용 가능성, 신뢰 가능한 역량·비용 정보, 명시 model ID와 reasoning effort spawn 지원을 확인한 뒤 실제 ID와 지원 effort를 지정합니다. 정보가 부족하면 TestExecutor를 생성하기 전에 BLOCKED입니다. runtime이 선택 ID·effort 지정을 지원하지 않거나 부모 상속을 막을 수 없으면 TestExecutor 생성은 BLOCKED이며 generic fallback에도 같은 gate를 적용합니다. 이 운영 절차는 다른 호출자의 직접 custom-agent 선택을 플랫폼이 강제로 막는다고 보장하지 않습니다.
+Main은 [모델 선택 정책](model-selection.md)에 따라 작업 유형을 분류하고 후보를 검증합니다. 새 배정의 생성 인자에는 선택한 `model`, `reasoning_effort`, `fork_turns: "none"`을 명시합니다.
 
-제목은 `[Role] · [Model Full Name] · [Task]`이며 실제로 명시 요청하거나 독립 확인한 모델 ID를 씁니다. 영구 예시에는 변동 가능한 모델명을 고정하지 않습니다. requested_model은 배정에 사용한 요청값이고, 독립 확인한 실제 실행 모델과 구분합니다. 기존 agent는 선택 모델과 역할·범위가 맞고 필요한 리뷰 독립성을 유지할 때만 재사용합니다. 모델 비교는 기존 requested_model 또는 독립 확인된 실제 ID를 근거로 하며 둘 다 없으면 추정하지 않습니다. 모델 요청이 없고 확인된 모델도 없으면 `Role · Task`와 `role_action_target`을 사용합니다. Task name에 모델을 넣는 경우 실제 선택 ID를 ASCII 소문자·숫자·밑줄로 정규화하고, 이름 정보가 없으면 모델 부분을 생략합니다.
+제목은 `[Role] · [Model Full Name] · [Task]`이며 실제로 명시 요청하거나 독립 확인한 모델 ID를 씁니다. 영구 예시에는 변동 가능한 모델명을 고정하지 않습니다. requested_model은 배정에 사용한 요청값이고, 독립 확인한 실제 실행 모델과 구분합니다. 모델 요청이 없고 확인된 모델도 없으면 `Role · Task`와 `role_action_target`을 사용합니다. Task name에 모델을 넣는 경우 실제 선택 ID를 ASCII 소문자·숫자·밑줄로 정규화하고, 이름 정보가 없으면 모델 부분을 생략합니다.
 
 - `Implementer · [실제 모델 ID] · Core 보고 규칙 수정`
 - `Reviewer · [실제 모델 ID] · Core 변경 정확성·회귀·설계 판단 리뷰`
@@ -157,16 +157,17 @@ Main이 자체 수행하면 READY 요약 후 내부 실행 기준을 정리하�
 
 ## Agent 할당
 
-네 묶음에 작업별 사실을 먼저 담는다. 기존 조사 중 필요한 범위·파일 경로와 심볼·의존성과 데이터 흐름·사실과 추론·주의 및 미확인 사항을 해당 묶음에 포함하며 별도 인계 파일은 만들지 않는다. 원본 접근이 불가능하면 필요한 역할·보고 지침을 메시지에 포함한다.
+네 묶음에 작업별 사실을 담는다. 기존 조사 중 필요한 범위·파일 경로와 심볼·의존성과 데이터 흐름·사실과 추론·주의 및 미확인 사항을 해당 묶음에 포함하며 별도 인계 파일은 만들지 않는다. 원본 접근이 불가능하면 필요한 역할·보고 지침을 메시지에 포함한다. 새 spawn 메시지는 [정책의 선택 헤더](model-selection.md#후보-조회와-spawn-검증)로 시작한다. 첫 줄의 작업 유형 ID와 사유는 해당 배정에 맞게 바꾼다.
 
 ```text
+AI Office selection: {"taskType":"find_file_or_code","reason":"지정된 진입점과 정의 위치를 찾습니다."}
 문제·완료 조건: [문제와 요구 결과]
 담당 범위·작업 경계: [파일·책임·다른 담당자 경계]. 다른 담당자의 변경을 되돌리지 않는다. Reviewer에게는 검토 대상 버전(PR head/base 또는 미커밋·미추적 파일 포함)을 명시한다.
 보존할 동작: [확인된 계약·상태·필수 제약과 사용자 결정 또는 보류]
 검증 방법과 기대 결과: [명령·시나리오, 잡으려는 실패, 통과 조건 및 확보된 실행 증거]
 Ticket / Title: [발급된 ID와 업무 제목; 비대상이면 생략]
 표시 제목 / task_name: [Role · Model · Task / role_model_action_target; 모델 정보가 없으면 Role · Task / role_action_target]
-requested_model / fork_turns: [실제 요청값 / none 또는 필요한 이력 수; 미요청 모델 항목 생략]
+requested_model / reasoning_effort: [실제 생성 인자에 사용한 값]
 공통 지침: [접근 가능한 역할 TOML과 SKILL 보고 규칙 링크]
 ```
 
@@ -264,7 +265,7 @@ Model 열에는 명시 요청한 requested_model만 적으며 요청이 없으�
 **다음 작업:** 서버 접속이 복구되면 화면 검증을 실행하겠습니다. 현재 업무 상태는 BLOCKED이며 접속 복구가 필요합니다.
 ```
 
-배정 직전 보고 예: `Implementer · [선택 모델 ID] · 선택 초기화 수정` — 초기화 경로와 기대 결과가 확인되어, 범위가 정해진 코드 수정과 확인을 맡기기에 적합합니다. 더 비싼 후보를 선택한 경우에는 저렴한 후보가 충족하지 못한 작업 조건도 설명합니다.
+배정 직전 보고는 담당 역할·작업·최종 계층·모델과 effort 및 짧은 선택 사유를 담습니다. 예시는 `Explorer · [선택 모델 ID] · 로그인 초기화 위치 검색`으로 표시하고, 지정된 파일에서 진입점과 정의 위치를 찾는 T2 작업이라고 설명합니다.
 
 ### Main 간소 결과 보고
 
@@ -352,6 +353,7 @@ agents:
   - Reviewer
   - QA
 models: []
+model_assignments: []
 ---
 # Ticket ID · 업무 제목
 
@@ -375,7 +377,7 @@ Ticket: [발급한 Ticket ID]
 
 중요한 아키텍처·API·상태 관리·공통 규칙·후속 기술 선택이나 기존 방식에서 새 방식으로 바꾼 결정만 `Decisions/DECISIONS.md`에 Ticket ID, 이유와 관련 보고 링크를 남긴다. 보고서 전체를 복제하지 않는다. 예: `- YYYY-MM-DD | Ticket: AO-YYYYMMDD-NNN | 결정: 새 방식 채택 | 이유: ... | 보고: [[Reports/YYYY/MM/Ticket-ID-작업명]]`
 
-metadata에는 실제 확인된 값만 기록한다. `agents`는 실제 참여 역할, `models`는 확인된 실제 모델만 담으며 요청 모델은 본문의 requested_model에 분리한다. 요청값을 확인값으로 간주하거나 models metadata에 복사하지 않는다. 알 수 없는 Size·MD·project·type은 생략하거나 null로 두고 과거 데이터를 임의로 채우지 않는다. `final_md`는 선택 사항이며 INDEX는 final_md, 없으면 estimated_md를 사용한다. 공수 차이가 크면 Report에 짧은 이유를 추가할 수 있다. 저장·색인·Decision 갱신 뒤 Workspace 규칙의 generator를 실행한다.
+metadata에는 실제 확인된 값만 기록한다. `agents`는 실제 참여 역할, `models`는 확인된 실제 모델만 담으며 배정별 요청·관측 모델과 reasoning effort, 실제 작업 유형·계층·선택 이유·승급·결과 및 확인한 사용량은 [model_assignments 규격](workspace.md#모델-배정-기록)에 기록한다. 값이 확인되지 않은 실행 모델은 null로 둔다. 알 수 없는 Size·MD·project·type은 생략하거나 null로 두고 과거 데이터를 임의로 채우지 않는다. `final_md`는 선택 사항이며 INDEX는 final_md, 없으면 estimated_md를 사용한다. 공수 차이가 크면 Report에 짧은 이유를 추가할 수 있다. 저장·색인·Decision 갱신 뒤 Workspace 규칙의 generator를 실행한다.
 업무 완료 조건은 [SKILL.md](../SKILL.md#보고와-완료), metadata와 기록 재개·복구 절차는 [workspace.md](workspace.md#업무와-기록-완료)를 따른다. 선택 문자열 recording_issue에는 확인된 기록 실패 단계와 이유만 적으며 생략·빈 값·null은 이유 미기록이다. 해결되면 생략하거나 null로 갱신한다. 과거 이유는 추정하지 않는다.
 
-큰 재작업·재위임에만 확인된 이유(모델 선택·맥락 부족·요구 변경)를 본문에 짧게 남긴다. 재발 버그·중요한 기술 선택의 재사용 지식은 `원인 → 다음 판단 기준 → 근거 링크`로 기존 Report·Decision을 갱신한다.
+큰 재작업·재위임은 배정별 모델 기록에 더해 확인된 원인(모델 선택·맥락 부족·요구 변경)을 본문에 짧게 남긴다. 재발 버그·중요한 기술 선택의 재사용 지식은 `원인 → 다음 판단 기준 → 근거 링크`로 기존 Report·Decision을 갱신한다.

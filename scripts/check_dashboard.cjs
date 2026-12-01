@@ -12,6 +12,21 @@ class Element {
 }
 const ids=Object.fromEntries(['data','content','cards','tabs','filters','chips','subtitle','archives','detail','detail-body','close'].map(id=>[id,new Element('div')]));
 const rows=Array.from({length:28},(_,i)=>({title:'Task '+i,ticket:'AO-'+i,date:i===27?null:'2026-10-'+String(1+i%7).padStart(2,'0'),status:i%2?'PARTIAL':'COMPLETED',work_status:i===27?'UNKNOWN':'COMPLETED',size:i%2?'L':'S',estimated_md:i===0?0:null,final_md:i===0?0:i===1?2:null,md:i===0?0:i===1?2:null,project:i%2?'beta':'alpha',agents:i%2?['Reviewer']:['Implementer'],models:['actual'],metadata:i!==27,path:'Reports/'+i+'.md',url:'../Reports/'+i+'.md',type:i===0?'core':'task',content:'# Task '+i}));
+const evidence='Missed a file called "</script><img src=x>".';
+const assignment={role:'Explorer',task_type:'find_file_or_code',mapping_tier:'T2',base_tier:'T2',selected_tier:'T2',
+  action:'spawn',requested_model:'requested',actual_model:'observed',reasoning_effort:'low',reason:'Find files.',promotions:[],status:'failure'};
+rows[0].model_assignments=[
+  {...assignment,task_id:'AO-0/A1'},
+  {...assignment,task_id:'AO-0/A2',selected_tier:'T3',requested_model:'retried',actual_model:'retried',status:'success',retry_of:'A1',
+    promotions:[{task_type:'find_file_or_code',from_tier:'T2',to_tier:'T3',reason:'result_error',evidence,reused_result:false}],usage:{output_tokens:0}},
+];
+rows[1].model_assignments=[
+  {...assignment,task_id:'AO-1/A1',task_type:'complex_bug_analysis',mapping_tier:'T4',base_tier:'T4'},
+  {...assignment,task_id:'AO-1/A2',task_type:'unregistered',mapping_tier:null,base_tier:'T3',selected_tier:'T3',
+    exception:'default',requested_model:'requested-only',actual_model:null,status:'unknown'},
+  {...assignment,task_id:'AO-1/A3',action:'followup',requested_model:'followup-only',actual_model:'existing',
+    exception:'user_tier',selected_tier:'T4',status:'success'},
+];
 ids.data.textContent=JSON.stringify({view:'current',date:'2026-10-07',timezone:'UTC',navigation:{current:'index.html'},periods:Object.fromEntries(['current','daily','weekly','monthly'].map(k=>[k,{reports:rows,decisions:Array.from({length:7},(_,i)=>({date:'2026-10-07',text:'Decision '+i,url:'../Decisions/DECISIONS.md'})),start:null,end:null}]))});
 const events={},location={_hash:'',get hash(){return this._hash},set hash(v){this._hash='#'+v.replace(/^#/,'');events.hashchange?.()}};
 const context=vm.createContext({document:{getElementById:id=>ids[id],createElement:tag=>new Element(tag),createElementNS:(_,tag)=>new Element(tag)},window:{addEventListener:(k,f)=>events[k]=f},location,URLSearchParams,console});
@@ -45,6 +60,26 @@ location.hash='view=history&work_status=UNKNOWN';assert.equal(evalJS('visible.le
 find(ids.chips,'필터 초기화').click();
 // Back/forward hash restoration is handled by the browser hashchange event.
 location.hash='view=analytics&project=beta&role=Reviewer&model=actual&size=L';assert.equal(evalJS('visible.length'),14);assert.match(text(ids.content),/Estimated vs Final/);
+const metricTable=(label)=>all(ids.content).find(n=>n.tag==='table'&&n.attrs['aria-label']===label);
+const metricRows=label=>metricTable(label).children[1].children.map(row=>row.children.map(cell=>cell.textContent));
+assert.match(text(ids.content),/매핑 준수율 0% \(0 \/ 1\) · 예외 1건 · 미등록 1건/);
+assert.match(text(ids.content),/실제 모델 미확인 생성 기록 1건 · 기존 에이전트 후속 요청 1건/);
+assert.deepEqual(metricRows('모델별 호출 및 요청 기록'),[['observed',1,0],['requested',0,1],['requested-only',0,1]]);
+assert(metricRows('작업 유형별 모델 사용').some(row=>row[0]==='unregistered'&&row[3]===1&&row[6]===1));
+location.hash='view=analytics';assert.match(text(ids.content),/매핑 준수율 50% \(1 \/ 2\) · 예외 2건 · 미등록 1건/);
+assert.match(text(ids.content),/계층 변경 배정 3건 · 승급 1회/);
+assert.deepEqual(metricRows('계층별 배정 결과').slice(1,4),[['T2',2,2,0,0],['T3',2,0,1,1],['T4',1,0,0,0]]);
+assert.deepEqual(metricRows('모델별 호출 및 요청 기록'),[['observed',2,0],['requested',0,2],['requested-only',0,1],['retried',1,1]]);
+location.hash='view=analytics&search=Task+0';
+find(ids.content,'Task 0').click();assert(ids.detail.open);
+assert.match(text(ids['detail-body']),/AO-0\/A2 · Explorer/);
+assert.match(text(ids['detail-body']),/output_tokens 0/);
+assert(all(ids['detail-body']).some(n=>n.tag==='p'&&n.textContent.includes(evidence)));
+assert(!all(ids['detail-body']).some(n=>n.tag==='img'||n.tag==='script'));
+ids.close.click();
+location.hash='view=analytics&search=Task+27';
+assert.match(text(ids.content),/선택한 업무에 모델 배정 기록이 없습니다/);
+assert(!metricTable('계층별 배정 결과'));
 location.hash='view=health&health=md';assert.equal(evalJS('visible.length'),26);assert.match(text(ids.chips),/health: md/);
 find(ids.chips,'필터 초기화').click();assert.equal(evalJS('visible.length'),28);
 assert.equal(evalJS("decodeState('#view=invalid&page=-4&sort=bad').page"),1);
@@ -74,4 +109,4 @@ for(const fixture of [{...rows[0],status:'COMPLETED',recording_issue:issue},{...
   context.fixture=fixture;assert.equal(evalJS('recordingState(fixture)'),'');evalJS('detail(fixture)');
   assert(!text(ids['detail-body']).includes('업무 완료 · 기록'));assert(!text(ids['detail-body']).includes(issue));
 }
-console.log('Dashboard interaction check passed: shared chart/list filters, keyboard, dates, sort, pagination, dialog, URL restoration, health, null/zero.');
+console.log('Dashboard interaction check passed: shared filters, keyboard, dates, sort, pagination, dialog, URL restoration, health, null/zero, and model selection metrics.');

@@ -43,7 +43,7 @@ User는 대표, Main은 요구사항 정의와 업무 조율자, Sub Agent는 �
 용어의 회사식 표현은 [README](README.md)를 참고합니다.
 
 - Main은 항상 Planner 관점의 요구사항 정의·질문과 요구 분석, 조사·계획, 코드 읽기, 영향 판단, Concept/모델 선택, 결과 통합과 업무 완료 기준 확인을 책임집니다. evidence 기반 최종 품질 판단은 QA, 정적 독립 diff 리뷰는 Reviewer가 담당합니다. 코드 쓰기와 test/lint/typecheck/build/commit 실행은 담당 Sub Agent에 위임합니다. Sub Agent는 배정된 작업을 수행하며 기본적으로 새 하위 agent를 만들지 않습니다.
-- Role/Concept과 Model은 독립적으로 선택합니다. 모델을 직무에 고정하지 말고 task의 난이도, 위험, 맥락 의존성에 맞춥니다. 일반 업무는 요구를 충족하는 충분한 모델을 우선하고 높은 정확도나 추론이 꼭 필요할 때만 그에 맞는 수행 역량의 모델을 씁니다.
+- Role/Concept은 담당 책임으로, 모델은 맡길 실제 작업의 [모델 선택 정책](references/model-selection.md)으로 선택합니다.
 - 필요한 Concept 파일만 읽습니다: [Planner 요구사항 정의 담당](roles/office-planner.toml), [Explorer 조사 담당](roles/office-explorer.toml), [Debugger 문제 분석 담당](roles/office-debugger.toml), [Implementer 개발 담당](roles/office-implementer.toml), [Reviewer 리뷰 담당](roles/office-reviewer.toml), [TestPlanner 테스트 설계 담당](roles/office-test-planner.toml), [TestExecutor 테스트 실행 담당](roles/office-test-executor.toml), [QA 최종 품질 판단 담당](roles/office-qa.toml), [Specialist 전문 담당](roles/office-specialist.toml). 같은 직무를 여러 명 쓸 때 각자 고유 이름과 비겹치는 범위를 정합니다.
 - TOML은 역할 지침이며 agent를 자동 생성하거나 권한을 바꾸지 않습니다. 실행 도구의 권한 경계는 별도로 지킵니다.
 
@@ -71,10 +71,10 @@ User는 대표, Main은 요구사항 정의와 업무 조율자, Sub Agent는 �
 
 ## 작업 운영
 
-1. Planner Gate를 확인한 뒤 실제 파일, 호출 경로, 기존 구현과 검증 방법을 확인하고 사실과 추론을 구분합니다. 실행 모드의 기록 대상 요청이면 업무 티켓을 발급하며 Plan Mode에서는 기존 티켓만 사용합니다. 아래 최소 절차의 내부 배정 기준으로 역할 구성을 판단하며 작고 명확한 일은 필요한 한 명에게 목적·범위·제약·검증 기준만 짧게 전달합니다. 후속 작업도 모델을 다시 선택하고 모델·역할·담당 범위가 맞으며 리뷰 독립성을 유지하는 기존 agent만 재사용합니다.
+1. Planner Gate를 확인한 뒤 실제 파일, 호출 경로, 기존 구현과 검증 방법을 확인하고 사실과 추론을 구분합니다. 실행 모드의 기록 대상 요청이면 업무 티켓을 발급하며 Plan Mode에서는 기존 티켓만 사용합니다. 아래 최소 절차의 내부 배정 기준으로 역할 구성을 판단하며 작고 명확한 일은 필요한 한 명에게 목적·범위·제약·검증 기준만 짧게 전달합니다.
 2. Plan Mode에서는 아래 업무 계획서 규칙을 자동 적용합니다. Plan Mode 밖에서는 복잡하거나 영향이 큰 변경의 초기 방향을 10줄 이내로 요약하고 필요하면 Execution Plan을 만듭니다. Plan Mode 밖의 작은 변경에는 별도 계획을 만들지 않습니다. 초기 요약의 10줄 기준은 Plan Mode의 최종 계획서에 적용하지 않습니다.
 3. 독립 작업이고 병렬 이득이 있을 때만 여러 명을 투입합니다. 변경이 작거나 수정 영역이 겹치거나 통합 비용이 크면 인원과 단계를 줄입니다. 같은 파일을 읽는 독립 가설 조사는 병렬화할 수 있지만 겹치는 파일을 쓰는 일은 순차화합니다. 구현 후 리뷰와 QA는 가능하면 병렬로 진행합니다. 현재 세션의 동시 실행 한도는 도구에서 확인하고 계획에만 반영하며 다음 세션의 고정 설정으로 기록하지 않습니다. 한도에 도달하면 진행 중 task 종료를 기다리고, 슬롯이 해제되지 않을 때만 runtime이 제공하는 종료 방법을 사용합니다. 한도만을 이유로 task에 부적합한 모델에 배정하지 않습니다.
-4. 새 배정과 모든 후속 배정 전에 Main은 현재 runtime의 지원 모델·계정 사용 가능성, 신뢰 가능한 역량·비용 정보, 명시적 model 및 reasoning effort 생성 지원을 확인하고 task 조건에 맞는 후보를 선택합니다. 생성 인자에 선택한 실제 model ID와 지원되는 reasoning effort를 명시해 부모 모델·추론 수준 상속을 막습니다. effort 생략은 명시 모델 선택 시 모델 자체 기본값이 적용되고 부모 effort를 상속하지 않는다는 runtime 근거가 있을 때만 허용합니다. 어느 조건이든 확인할 수 없으면 TestExecutor를 만들기 전에 BLOCKED로 반환합니다. task의 난이도·위험·맥락 의존성으로 선택하며 역할, 프로젝트 전체 규모, 이전 배정 모델은 근거가 아닙니다. 기존 agent는 선택 모델·reasoning effort와 역할·담당 범위가 맞고 필요한 리뷰 독립성을 유지할 때만 재사용합니다. 모델 비교는 기존 배정에 명시한 requested_model 및 요청 effort, 또는 독립 확인된 실제 모델과 effort를 근거로 합니다. 현재 list_agents는 모델·effort를 반환하지 않으므로 이름이나 부모 이력만으로 둘을 추정하지 않습니다. 실제 배정 요청 모델과 reasoning effort는 메시지 본문에 기록합니다. 선택 조건에 맞는 모델과 effort를 확인할 수 없으면 재사용하지 말고 새 agent를 생성합니다. TestExecutor의 모델·effort를 확인하거나 생성 인자에 지정할 수 없으면 생성 전에 BLOCKED입니다. requested_model은 배정 비교 근거일 뿐 실제 실행 모델 확인값이나 models metadata가 아닙니다. 역할·범위가 다르거나 독립 리뷰를 맡길 수 없는 경우 적합한 다른 agent를 새로 배정합니다. 예를 들어 한 Implementer를 Reviewer로 재사용해 자신의 변경을 리뷰하게 하지 않습니다. 새 agent를 만들 때 선택 모델 ID와 해당 모델이 지원하는 reasoning effort를 생성 인자에 명시합니다. 지정 불가·지원 여부 불명·조건에 맞는 후보 부재는 TestExecutor 생성 전 BLOCKED입니다. generic fallback에도 동일 gate를 적용하며 부모 모델이나 추론 수준 상속을 허용하지 않습니다. 모델 불일치로 전환할 때는 파일·확정 사항·남은 작업·검증 기준을 전달합니다. 현재 collaboration.spawn_agent에서 모델을 명시할 때 fork_turns는 기본 none으로 지정하고 필요한 맥락을 할당 메시지에 전달합니다. 이전 이력이 실제로 필요할 때만 필요한 양의 이력을 지정하며 all은 사용하지 않습니다. 표시 기준은 명시 요청한 모델이며 요청값은 requested_model에 기록합니다. 요청이 없으면 독립적으로 확인된 모델만 표시 기준으로 사용할 수 있습니다. 둘 다 없으면 모델을 생략한 `Role · Task`와 `role_action_target`으로 생성합니다. 표시 제목·UI 관측 실패는 실행 중단 사유가 아니며 기존 이름 확인 규칙에 따라 근거와 제한을 보고합니다. 모델 선택과 명시 생성 gate는 별도이며 확인할 수 없으면 TestExecutor를 생성하지 않습니다. 부모 상속 모델을 추측하거나 요청값을 확인된 실제 모델로 간주하지 않습니다. 일반적인 도구 실패만으로 모델을 올리지 않습니다.
+4. 배정 전에 [모델 선택 정책](references/model-selection.md)으로 후보를 확인합니다. 새 agent에는 검증한 model·reasoning effort를 생성 인자로 지정하고 `message` 첫 줄에 선택 근거를 전달합니다. 현재 spawn 도구에서는 `fork_turns=none`을 명시하고 필요한 맥락을 전달합니다. 후속 작업은 [Agent 실행과 종료](#agent-실행과-종료)를 따릅니다.
 5. runtime이 custom-agent 선택을 제공하면 선택된 TOML을 사용합니다. 현재 collaboration.spawn_agent가 office-* agent_type을 제공하면 해당 값을 선택합니다. agent 선택 인자가 없거나 필요한 office-* 값이 지원되지 않는 runtime에서는 지원되는 일반 agent(예: default)에 원본 TOML의 developer_instructions와 task 조건을 메시지로 전달합니다. 현재 세션에 office-planner agent_type이 없으면 이 fallback을 사용하며 설치만으로 현재 세션 도구가 바뀐다고 가정하지 않습니다. 없는 인자나 API를 만들지 않습니다. Concept 형식을 적용할 수 없거나 위임 도구가 없으면 위임 대상 작업을 직접 수행하지 말고 제한을 보고합니다.
 6. 각 할당은 **문제·완료 조건 / 담당 범위·작업 경계 / 보존할 동작 / 검증 방법과 기대 결과**의 네 묶음을 먼저 전달합니다. 기존 조사 중 후속 역할에 필요한 범위·근거·주의사항을 해당 묶음에 포함하고 티켓·업무 제목·표시 제목·요청 모델 등 작업별 식별 정보도 전달합니다. 역할·공통 보고 양식은 담당자가 접근 가능한 원본을 참조하고 접근할 수 없으면 필요한 내용을 메시지에 포함합니다. 여러 agent가 함께 작업하며 다른 사람의 변경을 되돌리지 않아야 한다는 제약을 유지합니다.
 7. 요구사항을 만족하는 최소 범위만 바꿉니다. 필수 제약과 구현 가이드를 구분하고 확인하지 않은 파일·API·타입을 지어내지 않습니다. 중요한 미확정 사항만 질문하며 독립적으로 진행할 수 있는 일은 계속합니다.
@@ -90,7 +90,7 @@ Main은 요구 정의·사용자 질문·범위·수용 기준과 최종 통합�
 
 Implementer → Reviewer → TestPlanner → TestExecutor → QA는 선택한 역할 사이의 책임과 handoff 흐름이며 고정 팀이나 전 역할의 순차 생성을 뜻하지 않습니다. 불필요한 역할 인스턴스는 생략하되 책임 owner를 합치지 않고, TestExecutor는 TestPlanner의 계획을 실행하며 QA는 실제 증거를 판단합니다. FAIL은 Debugger, NEEDS_REVIEW는 TestPlanner 또는 QA로 전달합니다. 모호 요구는 Main이 확인하고 필요 시 Planner에 위임합니다. 동일 실패와 동일 계획 버전 반복에서 새 정보가 없으면 중단해 Main에 돌려 무한 반복을 막습니다.
 
-TestPlanner에는 현재 지원·사용 가능한 후보 중 중간 이상 분석 역량을 충족하는 최소비용 모델을 선택합니다. TestExecutor에는 승인된 계획을 실행할 수 있는 현재 저비용 후보 중 최소 역량·최저비용 모델만 선택하며 고성능 사용, 자동 승격, 부모 모델·추론 수준 fallback을 금지합니다. 이 역할별 기준은 일반 모델 선택 규칙보다 우선합니다. 후보의 사용 가능성·역량·비용·명시 생성 지원을 확인할 수 없으면 TestExecutor를 만들기 전에 BLOCKED입니다. 실행 중 역량 초과는 승격하지 않고 NEEDS_REVIEW로 Main에 반환합니다. 모델별 실제 실행과 정확한 가격 비교는 확인했다고 주장하지 않습니다. 이 Main 사전 생성 절차는 운영 지침이며 플랫폼이 직접 custom-agent 선택이나 다른 호출자의 우회를 차단한다고 보장하지 않습니다. TOML은 권한 격리를 보장하지 않으며 역할별 sandbox·approval·임의 도구 allowlist가 있다고 가정하지 않습니다. TestExecutor는 Codex 앱 in-app browser(CUA IAB, `codex_in_app`)만 허용하고 Chrome/Edge/Firefox/headless Chromium 및 이를 실행하는 Playwright/Puppeteer 명령을 금지합니다. 실제 실행 제한을 보장할 수 없으면 실행 전 BLOCKED로 반환합니다. in-app browser로 실행할 수 없으면 `BLOCKED: Codex in-app browser cannot execute this test.`를 씁니다. fallback agent에는 `fork_turns=none`과 최소 맥락·원본 지침을 주고 제한 강제를 보장할 수 없으면 BLOCKED입니다. 신규 agent type은 다음 세션 등록 여부를 확인합니다. TestExecutor의 case별 지정 출력은 공통 보고 양식의 예외이며 case 상태는 업무·metadata 상태가 아닙니다.
+TestExecutor의 실행 제한은 [테스트 역할 기준](references/testing.md)을 따릅니다. Codex 앱 in-app browser(CUA IAB, `codex_in_app`)만 허용하고 Chrome/Edge/Firefox/headless Chromium 및 이를 실행하는 Playwright/Puppeteer 명령을 금지합니다. 실제 실행 제한을 보장할 수 없으면 실행 전 BLOCKED로 반환합니다. in-app browser로 실행할 수 없으면 `BLOCKED: Codex in-app browser cannot execute this test.`를 씁니다. fallback agent에 최소 맥락과 원본 지침을 전달하고 제한을 지킬 수 없으면 BLOCKED입니다. 신규 agent type은 다음 세션 등록 여부를 확인합니다. TestExecutor의 case별 지정 출력은 공통 보고 양식의 예외이며 case 상태는 업무·metadata 상태가 아닙니다.
 
 ## 최소 절차와 검증 선택
 
@@ -130,21 +130,17 @@ QA는 정적 분석, 모의 환경 실행, 실제 UI·API 실행 증거를 구�
 
 ## 모델 선택과 재작업
 
-각 실제 spawn/followup 전에 Main은 역할 또는 인스턴스, 담당 작업, 선택 모델 ID와 해당 역량·제약이 작업에 맞는 이유를 담은 평이한 한국어 한 문장을 사용자에게 보고합니다. 더 비싼 후보를 선택하면 충분한 저비용 후보를 제외한 이유도 포함합니다. 재사용 agent와 같은 직무의 복수 배정에도 적용하며, 병렬 배정은 기존 Main 진행 보고 표로 묶을 수 있습니다. 배정이 없으면 보고하지 않고 최종 보고에 이유를 반복하지 않습니다. 요청한 모델 ID는 확인된 실제 실행 모델과 구분하며 새 metadata나 승인 절차를 추가하지 않습니다.
+Main은 실제 spawn과 후속 배정 전에 [모델 선택 정책](references/model-selection.md)을 적용합니다. 역할·작업·최종 계층·모델과 effort 및 짧은 선택 사유를 기존 진행 보고에 담고 병렬 배정은 표로 묶을 수 있습니다. 실행 인자나 적격 후보를 확인할 수 없으면 제한을 보고합니다. 명시한 요청 모델과 독립 관측한 실행 모델을 기록에서 구분합니다.
 
-사용자가 모델을 명시 요청하면 현재 지원·사용 가능 여부와 task 적합성을 확인합니다. 요청이 없으면 조건을 충족하는 현재 지원 후보 중 실행에 충분한 최소 비용 모델을 선택합니다. Main은 먼저 범위·인터페이스·불변조건·예외·검증을 정의해 실행을 가능한 한 결정된 작업으로 만듭니다. 정의된 실행에는 검색, 정해진 가설 수집, 기존 패턴에 따른 범위 제한 원인 조사·수정, 설계된 구현, 여러 파일의 호출자·타입 변경, 정의된 리팩터링, 기대값 비교가 가능한 검사 실행, 문서·보고·Git 실행이 포함됩니다. 파일 수, 반복문·비동기 코드, 낯선 코드, 첫 검증 실패나 안전 중요성만으로 상위 모델을 선택하지 않습니다. 더 높은 비용 후보를 선택할 때는 역할에 관계없이 더 낮은 비용 후보가 작업의 어떤 요구 역량·입력·도구 조건을 충족하지 못하는지 배정 메시지에 한 줄로 적습니다.
-
-더 높은 추론 역량 모델을 구현에 쓰는 예외는 실제 코드·요구사항에서 확인되는 미해결 실질 판단이 있고, 그 판단을 Main의 설계나 작업 분할로 먼저 해소할 수 없을 때만 허용합니다. 해당 판단은 상충하는 가설이 정해진 조사로 구분되지 않거나, 구현 중 결합 상태·동시성·트랜잭션·생명주기의 선택이 필요하거나, 새 알고리즘·공통 계약의 정확성을 구현 과정에서 도출해야 하는 경우입니다. 배정 메시지에는 구체적인 미해결 판단 한 줄과 Main의 설계·작업 분할로 먼저 해소할 수 없는 근거, 더 낮은 비용 후보를 제외한 이유를 적습니다. 이유는 역할, 파일 수, 낯섦, 일반적 복잡성 또는 안전 중요성만이어서는 안 됩니다. 선택한 상위 역량 모델은 그 어려운 판단으로 범위를 제한합니다. 최상위 추론 모델은 더 낮은 추론군으로 해결하기 어렵다는 구체적 이유가 추가로 있어야 합니다. 판단을 먼저 해결한 뒤 남은 실행은 적합한 최소 비용 모델에 맡기며 이전 모델을 관성으로 유지하지 않습니다.
-
-독립 Reviewer의 모델은 역할명이 아니라 요구된 판단 능력으로 고릅니다. 명시 규칙과 결과를 기계적으로 대조하는 리뷰는 그 작업을 충분히 수행하는 최소 비용 후보로 가능하지만, 정확성·회귀·설계 또는 상충 근거를 독립 판단하는 리뷰는 그 판단에 필요한 역량을 갖춘 후보를 고르고 배정 이유를 한 줄로 적습니다. 리뷰의 독립성은 유지합니다. 저비용 후보가 필요한 판단 역량을 충족하지 못하면 그 후보에 리뷰를 맡기지 않습니다. TestExecutor는 실행 중 역량 초과 시 NEEDS_REVIEW로 반환하며 승격하지 않습니다. TestPlanner/TestExecutor의 별도 선택 gate는 [테스트 역할 기준](references/testing.md)을 따릅니다. 작은 작업에는 추가 설계 Agent나 문서를 만들지 않습니다. 매 후속 task마다 현재 지원 후보와 task 적합성을 다시 확인하고, 후보·비용·역량 또는 명시 생성 근거가 부족하면 기존 TestExecutor 생성 gate에 따라 BLOCKED로 반환합니다. 요청 모델과 확인된 실제 모델은 기존 기준대로 구분합니다. 후보별 참고는 선택적 [모델 선택 참고](references/model-selection.md)를 봅니다.
-
-큰 재작업이나 재위임이 발생한 경우에만 확인된 이유를 기존 Report 본문에 짧게 남깁니다. 모델 선택·맥락 부족·요구사항 변경을 구분하며 근거 없이 모델 탓으로 판단하거나 모든 작업에 새 통계를 추가하지 않습니다.
+기록 대상 업무는 [Workspace 규격](references/workspace.md)에 따라 Report에 실제 배정별 모델 선택과 결과를 남깁니다. 큰 재작업은 관측한 원인과 기존 결과의 재사용 여부를 남깁니다.
 
 ## 문서 책임과 재사용 지식
 
 | 원본 | 책임 |
 |---|---|
-| SKILL.md | 반드시 적용할 운영·선택·위임·완료 규칙 |
+| SKILL.md | 반드시 적용할 운영·역할 선택·위임·완료 규칙 |
+| references/model-policy.json | 작업 유형·계층 매핑과 예외 규칙 |
+| references/model-inventory.json | 런타임 지원 모델·effort와 계층 평가 |
 | README.md | 개요·설치·업데이트 안내 |
 | references/templates.md | 형식과 예시 |
 | references/workspace.md | 저장·metadata·집계 규격과 기록 재개 절차 |
@@ -176,7 +172,7 @@ QA는 정적 분석, 모의 환경 실행, 실제 UI·API 실행 증거를 구�
 ## Agent 실행과 종료
 
 - agent는 배정된 결과와 실제 검증·제한을 Main에 보고하면 해당 task 실행을 끝냅니다. 새 작업을 스스로 찾거나 전체 Office 운영을 재시작하지 않습니다.
-- 후속 작업은 먼저 task에 맞는 모델을 다시 선택합니다. 기존 agent는 선택 모델과 역할·담당 범위가 맞고 필요한 리뷰 독립성을 유지할 때만 재사용합니다. 모델·effort 비교에는 기존 배정 본문에 기록된 requested_model·요청 effort 또는 독립 확인한 실제 모델·effort만 사용하며, 조건과 일치하는지 확인할 수 없으면 추정해 재사용하지 않습니다. 현재 followup_task에는 model·reasoning effort 인자가 없으므로 기존 agent의 실제 모델·effort가 선택 조건과 일치하는지 확인되지 않으면 재사용하지 않습니다. 다른 모델이 필요하면 새 agent에 필요한 최소 맥락을 전달합니다. 편의나 맥락 보유만으로 모델·역할·범위 불일치 예외를 두지 않습니다.
+- 후속 작업도 [모델 선택 정책](references/model-selection.md)을 적용합니다. 역할·담당 범위와 리뷰 독립성을 확인하고 기존 agent의 모델·effort가 새 작업 조건과 맞을 때 재사용합니다. 기존 설정이 불명확하거나 다른 조합이 필요하면 필요한 범위와 검증 근거를 전달해 새 agent를 생성합니다.
 - Main은 불필요해진 실행을 runtime이 제공하는 interrupt/stop으로 중단합니다. close 기능이 제공되면 완료 후 닫을 수 있지만 없는 종료 API를 만들거나 final 응답만으로 runtime agent가 제거되었다고 보고하지 않습니다.
 
 ## Core 변경과 Git 반영

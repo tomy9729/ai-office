@@ -1,6 +1,6 @@
 # AI Office
 
-Version: **0.8.3**
+Version: **1.0.0**
 Source of Truth: [tomy9729/ai-office](https://github.com/tomy9729/ai-office)
 
 AI Office는 대표(User)의 요청을 업무 조율자(Main)가 분석하고 필요한 담당자(Sub Agent)와 함께 수행하는 수평 원팀입니다. Main은 상사가 아니며 역할과 모델에 서열을 두지 않습니다. 회사·프로젝트 지식은 외부 Plugin, Skill 또는 프로젝트 AGENTS.md에 둡니다.
@@ -23,9 +23,11 @@ Main은 항상 Planner 관점의 요구사항 정의·직접 질문과 요구 �
 | QA / 최종 품질 판단 담당 | 실제 증거를 해석해 요구사항과 전체 품질 최종 판단 |
 | Specialist / 전문 담당 | 지정된 기술·도메인 조사와 제한된 자문 |
 
-역할 정의는 [roles/](roles)에 있습니다. 현재 runtime이 제공하는 agent_type을 선택하거나, 필요한 office-* 값이 없으면 지원되는 일반 agent(예: default)에 원본 역할의 developer_instructions와 task 조건을 전달합니다. office-planner가 현재 세션에 없으면 이 fallback을 쓰며 설치 후 즉시 도구에 나타난다고 가정하지 않습니다. 없는 API를 만들지 않으며 위임이 불가능한 경우 제한을 보고합니다. child는 배정된 결과를 보고한 뒤 task를 끝내고 Office를 다시 구성하지 않습니다. 후속 task도 모델을 다시 선택하고, 모델·역할·담당 범위가 맞으며 리뷰 독립성을 유지하는 agent만 재사용합니다. 모델은 기존 배정의 requested_model 또는 독립 확인값으로 비교하고, 둘 다 없으면 추정하지 않습니다. 종료 기능은 runtime이 제공하는 범위에서만 사용합니다.
+역할 정의는 [roles/](roles)에 있습니다. 현재 runtime이 제공하는 agent_type을 선택하거나, 필요한 office-* 값이 없으면 지원되는 일반 agent(예: default)에 원본 역할의 developer_instructions와 task 조건을 전달합니다. office-planner가 현재 세션에 없으면 이 fallback을 쓰며 설치 후 즉시 도구에 나타난다고 가정하지 않습니다. 없는 API를 만들지 않으며 위임이 불가능한 경우 제한을 보고합니다. child는 배정된 결과를 보고한 뒤 task를 끝내고 Office를 다시 구성하지 않습니다. 후속 task도 [Agent 재사용 규칙](SKILL.md#agent-실행과-종료)을 적용합니다. 종료 기능은 runtime이 제공하는 범위에서만 사용합니다.
 
-담당자 표시·생성·모델 선택은 [SKILL.md](SKILL.md#담당자-표시-제목), 특히 현재 후보의 적합성·비용을 확인하는 동적 모델 선택은 [모델 선택과 재작업](SKILL.md#모델-선택과-재작업)을 따릅니다. 예시는 실제 선택·요청 모델이 있으면 그 식별자를 쓰고, 요청·확인 모델 정보가 모두 없으면 `Role · Task`와 `role_action_target`을 사용합니다. 생성 예시는 [templates.md](references/templates.md)에 있습니다.
+서브에이전트는 [작업 유형별 모델 선택 정책](references/model-selection.md)에 따라 배정합니다. 작업 유형과 계층은 [model-policy.json](references/model-policy.json), 현재 런타임에 맞춘 모델·effort와 평가 근거는 [model-inventory.json](references/model-inventory.json)에 있습니다. [선택 검증 도구](scripts/model-selection.cjs)와 신뢰한 [spawn hook](#spawn-hook-설치)은 같은 정책을 사용합니다. 담당자 표시와 생성 예시는 [SKILL.md](SKILL.md#담당자-표시-제목)와 [템플릿](references/templates.md#담당자-표시와-할당)을 따릅니다.
+
+기존 결과를 표시할 때 요청·확인 모델 정보가 없으면 `Role · Task`와 `role_action_target`을 사용합니다.
 
 ## Workflow와 Execution Plan
 
@@ -55,7 +57,7 @@ Core는 기록 방법과 템플릿을 관리하고, 외부 AI Office Workspace�
 
 Size는 업무 범위와 투입 규모이며 S(명확한 단일 변경), M(여러 파일·역할), L(넓은 영향·여러 단계)만 사용합니다. 난이도·모델 역량·직급을 뜻하지 않습니다. MD는 업무량을 사람 기준 공수로 환산한 추정치이며 실행 시간·Token·모델 성능으로 계산하지 않습니다. Plan에는 Size와 estimated_md, Report에는 YAML metadata와 선택적인 final_md를 기록합니다. INDEX는 final_md를 우선합니다.
 
-Markdown Report → metadata 집계 → data.json → 인터랙티브 HTML 순서이며 Report가 원본입니다. Current와 일·주·월별 Archive는 인터넷·CDN·서버 없이 file://로 여는 단일 HTML Operations Console입니다. Overview / Analytics / History / Health로 전환하며 차트와 업무 목록은 Project·전체 상태·업무 상태·Size·Role·Model·날짜·검색 상태를 공유합니다. 필터 chip·초기화, 정렬·페이지 이동, 업무 상세 dialog, URL hash의 탐색 상태 복원과 뒤로/앞으로 이동을 지원합니다. Decision은 날짜만 적용하며 연결 없는 업무 metadata를 추정하지 않습니다. Dashboard의 목적·설계 기준은 [Workspace 규칙](references/workspace.md)에 유지합니다. 과거 metadata가 없으면 별도 표시하거나 해당 집계에서 제외하며 추정하지 않습니다.
+Markdown Report → metadata 집계 → data.json → 인터랙티브 HTML 순서이며 Report가 원본입니다. Current와 일·주·월별 Archive는 인터넷·CDN·서버 없이 file://로 여는 단일 HTML Operations Console입니다. Overview / Analytics / History / Health로 전환하며 차트와 업무 목록은 Project·전체 상태·업무 상태·Size·Role·Model·날짜·검색 상태를 공유합니다. 필터 chip·초기화, 정렬·페이지 이동, 업무 상세 dialog, URL hash의 탐색 상태 복원과 뒤로/앞으로 이동을 지원합니다. Decision은 날짜만 적용하며 연결 없는 업무 metadata를 추정하지 않습니다. 모델 선택은 Report의 배정 기록에서 계층·작업 유형별 사용, 매핑 준수율, 승급, 미등록 작업 및 실패·재시도를 집계합니다. 요청값과 독립 관측한 실행 모델을 구분합니다. Dashboard의 목적·설계 기준은 [Workspace 규칙](references/workspace.md)에 유지합니다. 과거 metadata가 없으면 별도 표시하거나 해당 집계에서 제외하며 추정하지 않습니다.
 
 ```powershell
 python scripts/generate_dashboard.py --workspace /path/to/workspace --timezone Asia/Seoul
@@ -64,21 +66,25 @@ python scripts/generate_dashboard.py --workspace /path/to/workspace --timezone A
 
 Report·INDEX·필요한 Decision 저장 뒤 실행합니다. `--date`는 스냅샷 기간의 기준일이고 기본값은 지정 timezone의 현재 날짜입니다. 해당 일·주·월 파일 하나씩을 갱신합니다. DB·서버·watcher·실시간 Agent 상태 수집은 추가하지 않습니다. 상세 규칙과 제한은 [Workspace 규칙](references/workspace.md), metadata 예시는 [템플릿](references/templates.md)을 따릅니다.
 
-0.8.3은 정의된 실행과 미해결 판단의 모델 선택을 구분하고, 독립 Reviewer의 모델 기준을 요구 역량에 맞춘 PATCH 변경입니다. 후보 예시는 [모델 선택 참고](references/model-selection.md)를 따릅니다.
+## 변경 이력
+
+1.0.0은 역할별·비용 우선 모델 선택을 작업 유형별 T1~T5 매핑, 런타임 모델 인벤토리, 실행 전 검증 hook과 배정 기록으로 교체한 MAJOR 변경입니다. 기존 설치는 [spawn hook 설치](#spawn-hook-설치)에 따라 이전 hook 설정을 전환합니다. 과거 보고서는 기존 형식으로 읽고 배정값을 소급 추정하지 않습니다.
+
+0.8.3은 당시 모델 선택의 구현·독립 리뷰 기준을 다듬은 PATCH 변경입니다.
 
 0.8.2는 내부 위험 기반 배정 기준과 Explorer → Main → 후속 역할의 조사 재사용을 기존 절차에 통합한 PATCH 변경입니다. 새 역할·문서·metadata 없이 필수 검증·역할 독립성·모델 선택 기준을 유지합니다.
 
-0.8.1은 역할 정의에서 변동 가능한 모델 ID를 제거하고, Main의 생성 전 지원·역량·비용·명시 effort 확인 gate와 테스트 역할별 동적 모델 선택 조건을 추가한 PATCH 변경입니다. 0.8.0은 TestPlanner/TestExecutor를 추가해 테스트 설계·실행을 분리하고, QA의 증거 기반 최종 판단·Debugger의 실패 분석 경계를 정의한 MINOR 변경입니다. 모델·browser·권한 제약은 [testing.md](references/testing.md)에 있습니다. 새 역할은 동기화 후 다음 세션에서 확인합니다.
+0.8.1은 역할 정의에서 모델 ID를 제거하고 당시 생성 전 확인을 보완한 PATCH 변경입니다. 0.8.0은 TestPlanner/TestExecutor를 추가해 테스트 설계·실행을 분리하고, QA의 증거 기반 최종 판단·Debugger의 실패 분석 경계를 정의한 MINOR 변경입니다. 테스트 역할과 browser·권한 제약은 [testing.md](references/testing.md)에 있습니다. 새 역할은 동기화 후 다음 세션에서 확인합니다.
 
-0.7.2는 Luna가 수행 가능한 실행을 반드시 Luna에 배정하고, Sol 이상 구현 예외를 구체적인 미해결 판단으로 제한하며, 실질 설계·독립 판단 리뷰와 실행 확인의 모델 기준을 분리한 PATCH 변경입니다. 자세한 기준은 [모델 선택과 재작업](SKILL.md#모델-선택과-재작업)을 따릅니다.
+0.7.2는 당시 정의된 실행과 복합 판단의 모델 선택을 구분한 PATCH 변경입니다.
 
 0.7.1은 Main이 항상 요구사항 정의와 직접 질문을 담당하고 복잡한 분석만 별도 Planner에 위임하도록 명확히 한 PATCH 변경입니다.
 
 0.7.0은 Planner 역할, 구현 전 요구사항 Gate와 실행 중 재질문·명세 전달을 추가한 MINOR 변경입니다. Main의 최종 책임·역할과 모델의 독립 선택·기존 업무 및 전체 상태·Plan Mode 실행 경계를 유지합니다.
 
-0.6.3은 매 후속 task에서 모델을 다시 선택하고 모델·역할·담당 범위와 리뷰 독립성이 맞는 agent만 재사용하도록 보완한 PATCH 변경입니다. 요청 모델과 실제 모델의 구분, Sol 이상 판단 리뷰와 실행 한도 처리도 명확히 했습니다. 자세한 기준은 [모델 선택과 재작업](SKILL.md#모델-선택과-재작업), [Agent 실행과 종료](SKILL.md#agent-실행과-종료)를 따릅니다.
+0.6.3은 후속 task의 agent 재사용 판단과 실행 한도 처리를 명확히 한 PATCH 변경입니다.
 
-0.6.2는 일반 범위 업무에서 지원되는 Luna 모델을 우선하고 복합 판단·중요 위험에서만 이유를 밝히고 Sol 이상을 선택하도록 모델 선택 기준을 보완한 PATCH 변경입니다. 자세한 기준은 [모델 선택과 재작업](SKILL.md#모델-선택과-재작업)을 따릅니다.
+0.6.2는 당시 모델 선택 기준을 보완한 PATCH 변경입니다.
 
 0.6.1은 모든 채팅 응답의 보고 형식과 전송 전 누락 확인을 강화하고 짧은 질의·확인 예시를 보완한 PATCH 변경입니다.
 
@@ -144,6 +150,32 @@ Get-ChildItem -LiteralPath "$officeInstall/roles" -Filter 'office-*.toml' | ForE
 
 설치 경로와 custom-agent 형식의 근거: [Skills 문서](https://learn.chatgpt.com/docs/build-skills), [Subagent 문서](https://learn.chatgpt.com/docs/agent-configuration/subagents). runtime마다 도구와 기능은 세션에서 다시 확인합니다.
 
+### Spawn hook 설치
+
+Node.js를 사용할 수 있고 Codex가 `PreToolUse` 및 `spawn_agent` hook을 제공하는 환경에서 설정합니다. Codex 사용자 설정의 `~/.codex/hooks.json`에 아래 `PreToolUse` 항목을 추가합니다. 예시의 절대 경로를 실제 설치 checkout 경로로 바꿉니다. Windows의 경우 경로 구분자는 예시처럼 `/`로 쓸 수 있습니다.
+
+```json
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "^(Agent|.*spawn_agent)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"C:/path/to/ai-office/scripts/spawn-model-guard.cjs\""
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+이전의 `spawn-model-guard.cjs`를 참조하는 기존 항목이 있으면 해당 항목의 `command`만 설치 checkout의 스크립트로 바꿉니다. 다른 hook과 Codex 설정을 보존합니다. 위 사용자 설정 matcher가 검사하는 spawn에는 [AI Office 배정 헤더](references/model-selection.md#후보-조회와-spawn-검증)가 필요합니다.
+
+설정 변경 뒤 Codex의 **Settings > Hooks** 또는 CLI의 `/hooks`에서 해당 항목과 스크립트를 검토하고 신뢰를 등록합니다. 다음 세션에서 활성 상태와 허용·거부 동작을 [테스트 가이드](references/testing.md#모델-선택-검증)로 확인합니다. hook을 지원하지 않거나 신뢰 검토가 완료되지 않은 경우 Main이 CLI로 사전 검사하고 런타임의 강제 적용 여부를 별도로 보고합니다. [Codex Hooks 문서](https://learn.chatgpt.com/docs/hooks)
+
 ## 업데이트와 변경
 
 ```powershell
@@ -151,7 +183,7 @@ git -C "$HOME/.agents/skills/ai-office" status --short
 git -C "$HOME/.agents/skills/ai-office" pull --ff-only
 ```
 
-기존 경로 설치는 위 명령의 경로를 `~/.codex/skills/ai-office`로 바꿉니다. 로컬 변경이 있으면 먼저 검토·commit하거나 별도 보존하며 강제로 덮어쓰지 않습니다. 연결된 역할은 checkout 갱신을 따라갑니다.
+기존 경로 설치는 위 명령의 경로를 `~/.codex/skills/ai-office`로 바꿉니다. 로컬 변경이 있으면 먼저 검토·commit하거나 별도 보존하며 강제로 덮어쓰지 않습니다. 연결된 역할은 checkout 갱신을 따라갑니다. 업데이트 후 현재 세션의 지원 ID와 effort를 [인벤토리 갱신 절차](references/model-selection.md#인벤토리-갱신)로 검토합니다. 이전 모델 비교 hook을 사용 중이면 [설치 절차](#spawn-hook-설치)에 따라 해당 항목을 전환합니다.
 
 복사 설치는 pull 전에 현재 `roles`를 별도 경로에 보존합니다. pull 후 설치본을 그 이전 원본과 비교해 사용자 변경이 없을 때만 갱신하고, 차이가 있으면 해당 파일을 보존합니다. 아래 `$previousRoleDir`는 pull 전에 보존한 역할 디렉터리입니다.
 
@@ -183,11 +215,17 @@ ai-office/
 ├─ .gitattributes
 ├─ roles/office-*.toml
 ├─ references/model-selection.md
+├─ references/model-policy.json
+├─ references/model-inventory.json
 ├─ references/planner.md
 ├─ references/testing.md
 ├─ references/teams.md
 ├─ references/templates.md
 ├─ references/workspace.md
+├─ scripts/model-selection.cjs
+├─ scripts/spawn-model-guard.cjs
+├─ scripts/test_model_selection.cjs
+├─ scripts/test_spawn_model_guard.cjs
 ├─ scripts/generate_dashboard.py
 ├─ scripts/test_generate_dashboard.py
 ├─ scripts/dashboard.html

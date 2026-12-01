@@ -37,7 +37,7 @@ MD(Man-Day)는 업무의 상대적 작업량을 사람 기준 공수로 환산�
 
 ## metadata와 생성
 
-Report 상단 YAML은 ticket, title, date, status, work_status, size, estimated_md, final_md, project, type, agents, models와 선택 문자열 recording_issue를 사용한다. 본문은 기존 구조를 유지한다. status는 기록을 포함한 전체 상태, work_status는 업무 상태이며 COMPLETED/PARTIAL/BLOCKED다. work_status 누락·null은 UNKNOWN이고 과거 status에서 추정하지 않는다. recording_issue는 확인된 기록 실패 단계·이유를 짧은 문자열로 저장하며 생략·빈 문자열·공백만 있는 문자열·null은 JSON null로 정규화한다. 파생 JSON schema_version은 2다. date는 report_timezone의 YYYY-MM-DD, MD는 음수가 아닌 숫자다. agents/models는 실제 참여 역할과 확인된 실제 모델을 배열로 기록한다. 요청 모델은 본문에 requested_model로 분리하고 실제 모델을 추측하지 않는다. type: core는 Core 개선 집계에 사용한다. 구체 예시는 [templates.md](templates.md)를 따른다.
+Report 상단 YAML은 ticket, title, date, status, work_status, size, estimated_md, final_md, project, type, agents, models와 선택 필드 recording_issue, model_assignments를 사용한다. 본문은 기존 구조를 유지한다. status는 기록을 포함한 전체 상태, work_status는 업무 상태이며 COMPLETED/PARTIAL/BLOCKED다. work_status 누락·null은 UNKNOWN이고 과거 status에서 추정하지 않는다. recording_issue는 확인된 기록 실패 단계·이유를 짧은 문자열로 저장하며 생략·빈 문자열·공백만 있는 문자열·null은 JSON null로 정규화한다. 파생 JSON schema_version은 2다. date는 report_timezone의 YYYY-MM-DD, MD는 음수가 아닌 숫자다. agents/models는 실제 참여 역할과 확인된 실제 모델을 배열로 기록한다. model_assignments의 관측 모델은 파생 JSON의 models에 중복 없이 합친다. 요청 모델은 requested_model에 별도로 기록한다. type: core는 Core 개선 집계에 사용한다. 구체 예시는 [templates.md](templates.md)를 따른다.
 
 흐름: 업무 수행 → Report 저장 → INDEX·필요한 Decision 갱신 → generator 실행 → Current 및 해당 일·주·월 Archive 갱신. Markdown만 원본이며 data.json과 HTML은 파생 결과물이다. Report가 없거나 과거 metadata가 빠져도 오류 없이 별도 표시하거나 해당 지표에서 제외한다. 없는 MD를 0으로 간주하거나 분모에 넣어 평균을 낮추지 않는다. 업무당 평균은 final_md 우선, 기존 md 호환값, estimated_md 순서로 값이 있는 업무만 분모에 넣는다. Decision은 기존 날짜·Ticket·Report 링크의 Markdown 기록에서 읽으며 임의 날짜를 만들지 않는다.
 
@@ -45,7 +45,30 @@ Report 상단 YAML은 ticket, title, date, status, work_status, size, estimated_
 
 실행 환경은 Python 3.9 이상과 선택한 timezone의 ZoneInfo 데이터가 필요하다. 시스템 timezone 데이터나 환경에 이미 설치된 `tzdata`를 사용하며 generator가 자동 설치하지 않는다. 데이터가 없으면 명확한 오류로 중단하므로 실행 환경에 timezone 데이터를 제공한다.
 
-generator의 YAML 지원 범위는 flat scalar와 `agents`/`models`의 scalar block list(`  - Role`), 빈 목록 `[]`, null/생략이다. JSON 방식 double-quote escape와 single-quote의 `''` escape를 지원한다. colon 뒤 공백이나 hash comment와 혼동될 문자열은 따옴표로 감싼다. 중첩 구조, 값이 있는 inline 배열, anchors, tags, multiline scalar는 지원하지 않는다. 지원하지 않는 형식·중복 키·잘못된 날짜/상태/Size/MD는 Report 상대 경로와 오류를 표시하고 중단한다. 모든 파싱·렌더링이 성공하기 전에는 기존 Dashboard를 교체하지 않으며 원본 Markdown은 수정하지 않는다. 파일은 각각 임시 파일 작성 후 atomic replace한다.
+generator의 YAML 지원 범위는 flat scalar와 `agents`/`models`의 scalar block list(`  - Role`), 빈 목록 `[]`, null/생략이다. `model_assignments`에는 한 줄 JSON 배열을 허용한다. JSON 방식 double-quote escape와 single-quote의 `''` escape를 지원한다. colon 뒤 공백이나 hash comment와 혼동될 문자열은 따옴표로 감싼다. 나머지 필드에서 중첩 구조와 값이 있는 inline 배열은 지원하지 않으며 anchors, tags, multiline scalar도 지원하지 않는다. 지원하지 않는 형식·중복 키·잘못된 날짜/상태/Size/MD/모델 배정은 Report 상대 경로와 오류를 표시하고 중단한다. 모든 파싱·렌더링이 성공하기 전에는 기존 Dashboard를 교체하지 않으며 원본 Markdown은 수정하지 않는다. 파일은 각각 임시 파일 작성 후 atomic replace한다.
+
+## 모델 배정 기록
+
+정책 검증 후 생성 또는 후속 요청한 배정을 순서대로 한 번씩 기록한다. 같은 배정의 실제 모델과 작업 결과가 확인되면 해당 객체를 갱신한다. 배열은 생략하거나 `null` 또는 `[]`로 둘 수 있다. 내용이 있으면 `ticket`이 필요하다.
+
+```yaml
+ticket: AO-example
+model_assignments: [{"assignment_id":"A1","role":"Explorer","task_type":"find_file_or_code","mapping_tier":"T2","base_tier":"T2","selected_tier":"T2","action":"spawn","requested_model":"example-model","actual_model":null,"reasoning_effort":"low","reason":"지정한 파일 위치 확인","promotions":[],"exception":null,"status":"success","retry_of":null}]
+```
+
+| 필드 | 기록 기준 |
+|---|---|
+| `assignment_id` | 티켓 내 고유한 영문·숫자·밑줄·하이픈·점 식별자. 파생 데이터의 작업 ID는 `<ticket>/<assignment_id>` |
+| `role`, `task_type` | 실제 맡긴 역할과 [정책](model-selection.md)의 작업 유형 ID. 미등록 유형은 실제 유형 이름을 사용 |
+| `mapping_tier`, `base_tier`, `selected_tier` | 정책 원본과 일치하는 등록 작업의 고정 매핑(T1–T5, 미등록은 `null`), 예외·승급 이전에 해석한 기본 계층, 최종 검증된 계층 |
+| `action` | 새 생성은 `spawn`, 기존 에이전트 후속 요청은 `followup` |
+| `requested_model`, `actual_model`, `reasoning_effort` | 순서대로 검증한 프로필의 요청 모델, 독립 관측한 실제 모델, 프로필에 지정한 effort. 확인되지 않은 값은 각각 `null` |
+| `reason`, `exception` | 짧은 선택 사유와 예외 분류. `composite`, `user_model`, `user_tier`, `high_risk`, `similar`, `default`, 해당 사항이 없으면 `null` |
+| `promotions` | 승급마다 `task_type`(승급 이전 유형), `from_tier`, `to_tier`, `reason`, `evidence`, `reused_result`(boolean). 승급이 없으면 `[]` |
+| `status`, `retry_of` | 확인된 작업 결과 `success`, `failure`, `unknown`. 재시도는 같은 배열의 앞선 `assignment_id`, 첫 배정은 `null` |
+| `usage` | 실제 관측값만 `{"output_tokens":0}`처럼 이름과 유한한 0 이상 숫자로 기록. 비용을 사용할 때는 `cost_usd`처럼 단위를 이름에 포함. 미확인이면 생략 |
+
+이름·요청 인자·작업의 성공 여부만으로 실제 실행 모델이나 사용량을 추정하지 않는다. 재사용한 모델이 이전 생성에서 독립 관측된 경우 해당 관측값을 사용할 수 있다. 직접 실행한 명령이나 계획 단계의 후보는 배정에 넣지 않는다.
 
 ## Interactive Operations Console
 
@@ -54,6 +77,10 @@ HTML Dashboard의 목적은 브라우저의 레이아웃·시각화·상태 관�
 단일 HTML 안에서 Overview(주요 KPI·Completion·Workload Trend·Project Workload·최근 업무·주요 결정), Analytics(MD·Estimated vs Final·Project·Size·Role·Model), History(전체 업무·Decision Timeline·Core Changes), Health(Metadata·MD·Ticket·Project·Size Coverage) view를 전환한다. 모든 업무 차트와 목록은 같은 Project·전체 상태·업무 상태·Size·Role·Model·날짜 범위·검색 상태를 사용한다. 차트/legend 클릭과 키보드 Enter/Space는 같은 필터를 변경하고 chip으로 적용 조건과 제거 동작을 표시하며 한 번에 초기화할 수 있다. 날짜 trend는 날짜 선택을 목록으로 연결한다. Health의 미기록 선택도 해당 업무 목록으로 연결한다. Decision에 업무 관계를 추정하지 않으며 기간·날짜만 적용한다고 표시한다.
 
 브라우저에서 집계하고 SVG donut·trend·Estimated/Final scatter와 업무 상세 dialog를 제공한다. null MD는 미기록이고 0은 기록된 값이다. 평균·차이 분석은 실제 값이 있는 업무만 계산한다. Metadata Coverage는 frontmatter 존재 여부이며 모든 필드의 완전성을 뜻하지 않는다. Role/Model 참여 횟수는 해당 목록이 있는 업무 수이며 요청 모델이나 미확인 모델을 집계하지 않는다. 원본 Markdown은 textContent로 표시하고 JSON은 script 종료 태그를 안전하게 escape한다. 외부 CDN·fetch·서버·새 framework 의존 없이 file:// 및 offline 실행을 유지한다. library 금지 자체가 목표는 아니며 표현력·유지보수성의 실익이 있다면 정적 asset bundle을 고려한다.
+
+Analytics의 Model Selection은 현재 기간과 필터로 선택한 Report의 배정을 집계한다. 계층별 배정·실패·재시도·결과 미확인 수는 각 배정의 최종 계층 기준이다. 실제 모델별 호출 수와 작업 유형별 실제 모델 사용은 독립 관측한 실제 모델이 있는 `spawn`만 센다. 생성에서 요청한 모델, 실제 모델 미확인 생성, `followup`은 별도로 표시한다. 과거 `models` 목록은 기존 Model Usage에 계속 표시한다.
+
+매핑 준수율은 고정 매핑이 있는 등록 유형에서 확인하며 최종 계층과 매핑이 같은 배정 수를 판정 대상 배정 수로 나눈다. 기록된 사용자 지정·고위험·복합 배정·승급은 예외로 별도 집계하며 미등록 유형은 유형별 표에서 확인할 수 있다. 계층 변경 수는 고정 매핑에서 기본 계층 또는 기본 계층에서 최종 계층이 달라졌거나 승급이 기록된 배정 수다. 승급 수는 기록된 승급 객체의 개수다. 과거 Report의 배정 누락은 업무별 기록률에 반영하며 준수율과 호출 수를 추정하지 않는다. 업무 상세에서 사용량을 포함한 관측과 선택 근거를 확인할 수 있다.
 
 상태는 URL hash에 기록하여 view·필터·정렬·페이지를 유지하고 브라우저 뒤로/앞으로 이동을 지원한다. localStorage는 필수가 아니다. interaction은 진행 중/미완료 업무, 프로젝트 집중, 업무량 변화, Role/Model 사용, 높은 MD 업무, 중요한 결정, 기록 품질 질문 중 하나에 더 빠르게 답할 때 추가한다. 실시간 Agent 상태는 수집하지 않는다.
 

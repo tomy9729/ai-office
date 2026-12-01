@@ -136,6 +136,58 @@ estimated_md: 1
         dashboard.generate(self.root, date(2027, 1, 1), "UTC", current_date=date(2027, 1, 1))
         self.assertTrue((self.root / "Dashboard" / "Archive" / "Weekly" / "2026" / "2026-W53.html").exists())
 
+    def test_model_assignments_are_optional_and_keep_observed_evidence(self):
+        first = dict(assignment_id="A1", role="Explorer", task_type="find_file_or_code", mapping_tier="T2", base_tier="T2",
+                     selected_tier="T2", action="spawn", requested_model="requested", actual_model=None, reasoning_effort="low",
+                     reason="Find files.", promotions=[], exception=None, status="failure", retry_of=None)
+        evidence = 'Output included "</script><img src=x>" and missed the dynamic path.'
+        promotion = dict(task_type="find_file_or_code", from_tier="T2", to_tier="T3", reason="Result error",
+                         evidence=evidence, reused_result=False)
+        retry = dict(first, assignment_id="A2", selected_tier="T3", actual_model="observed",
+                     status="success", retry_of="A1", promotions=[promotion], usage={"output_tokens": 0})
+        followup = dict(first, assignment_id="A3", action="followup", task_type="unregistered", mapping_tier=None,
+                        base_tier="T3", selected_tier="T3", exception="default", status="unknown")
+        self.write("assignments.md", "---\nticket: AO-model\ndate: 2026-10-07\nmodel_assignments: "
+                   + json.dumps([first, retry, followup]) + "\n---\n")
+        self.write("legacy.md", "---\ndate: 2026-10-08\nmodels:\n  - legacy-only\n---\n")
+        data = dashboard.generate(self.root, date(2026, 10, 7), "UTC", current_date=date(2026, 10, 7))
+        reports = data["periods"]["daily"]["reports"]
+        self.assertEqual(len(reports), 1)
+        self.assertEqual(reports[0]["models"], ["observed"])
+        recorded = reports[0]["model_assignments"]
+        self.assertEqual([a["task_id"] for a in recorded], ["AO-model/A1", "AO-model/A2", "AO-model/A3"])
+        self.assertIsNone(recorded[0]["actual_model"])
+        self.assertNotIn("usage", recorded[0])
+        self.assertEqual(recorded[1]["usage"], {"output_tokens": 0})
+        self.assertEqual(recorded[1]["promotions"], [promotion])
+        self.assertEqual(recorded[1]["retry_of"], "A1")
+        self.assertIsNone(recorded[2]["mapping_tier"])
+        legacy = data["periods"]["current"]["reports"][0]
+        self.assertEqual(legacy["model_assignments"], [])
+        self.assertEqual(legacy["models"], ["legacy-only"])
+        current = self.root / "Dashboard" / "Current" / "index.html"
+        self.assertNotIn("</script><img", current.read_text(encoding="utf-8"))
+
+    def test_model_assignment_invalid_input_preserves_dashboard(self):
+        self.write("legacy.md", "# No assignments\n")
+        dashboard.generate(self.root, date(2026, 10, 7), "UTC", current_date=date(2026, 10, 7))
+        current = self.root / "Dashboard" / "Current" / "index.html"
+        original = current.read_bytes()
+        assignment = dict(assignment_id="A1", role="Explorer", task_type="find_file_or_code", mapping_tier="T2",
+                          base_tier="T2", selected_tier="T2", action="spawn", reason="Find files.", status="unknown")
+        for value in ("[", "not_json", '[1]', json.dumps([assignment, assignment]),
+                      json.dumps([dict(assignment, actual_model="unknown")]),
+                      json.dumps([dict(assignment, selected_tier="T6")]),
+                      json.dumps([dict(assignment, mapping_tier="T5", base_tier="T5", selected_tier="T5")]),
+                      json.dumps([dict(assignment, mapping_tier=None)]),
+                      json.dumps([dict(assignment, retry_of="missing")]),
+                      json.dumps([dict(assignment, usage={"cost_usd": -1})])):
+            with self.subTest(value=value):
+                self.write("bad.md", "---\nticket: AO-model\nmodel_assignments: " + value + "\n---\n")
+                with self.assertRaisesRegex(ValueError, "Reports/2026/10/bad.md"):
+                    dashboard.generate(self.root, date(2026, 10, 7), "UTC", current_date=date(2026, 10, 7))
+                self.assertEqual(current.read_bytes(), original)
+
     def test_work_status_and_failed_generation_preserves_work(self):
         path = self.write("work.md", "---\nstatus: PARTIAL\nwork_status: COMPLETED\n---\n")
         data = dashboard.generate(self.root, date(2026, 10, 7), "UTC", current_date=date(2026, 10, 7))
@@ -193,7 +245,8 @@ estimated_md: 1
             self.assertIn("role_action_target", text)
             self.assertNotIn("모델 없는 이름으로 생성하지", text)
             self.assertNotIn("모델 없는 제목으로 생성하지", text)
-        self.assertIn("이름 관측 실패", (core / "SKILL.md").read_text(encoding="utf-8"))
+        skill = (core / "SKILL.md").read_text(encoding="utf-8")
+        self.assertRegex(skill, r"task_name을 포함[^\n]*이름 적용 완료로 보고하지")
 
     def test_workspace_boundary(self):
         with self.assertRaises(ValueError):

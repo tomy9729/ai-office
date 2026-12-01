@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Build file:// dashboards from Markdown, using only the Python standard library.
 
-Frontmatter supports flat scalar values and scalar block lists (agents/models).
+Frontmatter supports flat scalar values, scalar block lists (agents/models),
+and a one-line JSON array (model_assignments).
 Quote strings containing YAML punctuation. Double quotes use JSON escapes; YAML
 single quotes escape an apostrophe by doubling it. Nested YAML, anchors, tags and
 multiline values are intentionally rejected. Reports without frontmatter remain
@@ -19,6 +20,18 @@ import re
 import tempfile
 from urllib.parse import quote
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+
+TIERS = ("T1", "T2", "T3", "T4", "T5")
+FIXED_MODEL_TIERS = {
+    task_type: tier
+    for tier, tasks in json.loads(
+        (Path(__file__).resolve().parent.parent / "references" / "model-policy.json")
+        .read_text(encoding="utf-8")
+    )["taskTypes"].items()
+    for task_type in tasks
+}
+UNKNOWN_MODELS = ("unknown", "unknown model", "model unknown", "모델 미확정", "미확인 모델")
 
 
 def within(root, path):
@@ -71,7 +84,10 @@ def frontmatter(text):
             raise ValueError(f"Invalid or duplicate frontmatter key at line {number}")
         key, value = match[1], match[2]
         list_key = key if key in ("agents", "models") and value in (None, "", "[]") else None
-        result[key] = [] if list_key else scalar(value or "")
+        if key == "model_assignments" and value and value.startswith("["):
+            result[key] = json.loads(value)
+        else:
+            result[key] = [] if list_key else scalar(value or "")
     raise ValueError("Unclosed frontmatter")
 
 
@@ -87,11 +103,71 @@ def md_value(value, key):
     return float(number)
 
 
+def model_assignments(value, ticket):
+    if value is None:
+        return []
+    if not isinstance(value, list) or (value and not ticket):
+        raise ValueError("model_assignments must be a JSON array and requires a ticket when nonempty")
+
+    rows, seen = [], set()
+    for number, assignment in enumerate(value, 1):
+        field = f"model_assignments[{number}]"
+        if not isinstance(assignment, dict):
+            raise ValueError(f"{field} must be an object")
+        assignment_id = assignment.get("assignment_id")
+        if not isinstance(assignment_id, str) or not re.fullmatch(r"[A-Za-z0-9_.-]+", assignment_id) or assignment_id in seen:
+            raise ValueError(f"{field}.assignment_id must be a unique identifier")
+        for key in ("role", "task_type", "reason", "requested_model", "actual_model", "reasoning_effort"):
+            item = assignment.get(key)
+            if item is None and key in ("requested_model", "actual_model", "reasoning_effort"):
+                continue
+            if not isinstance(item, str) or not item.strip():
+                raise ValueError(f"{field}.{key} must be a nonempty string")
+            if key == "actual_model" and item.strip().lower() in UNKNOWN_MODELS:
+                raise ValueError(f"{field}.{key} must be an observed model or null")
+        for key in ("mapping_tier", "base_tier", "selected_tier"):
+            tier = assignment.get(key)
+            if tier not in TIERS and not (tier is None and key == "mapping_tier"):
+                raise ValueError(f"{field}.{key} must be T1 through T5")
+        if assignment.get("mapping_tier") != FIXED_MODEL_TIERS.get(assignment["task_type"]):
+            raise ValueError(f"{field}.mapping_tier must match the fixed task policy")
+        for key, choices in (
+            ("action", ("spawn", "followup")),
+            ("status", ("success", "failure", "unknown")),
+            ("exception", (None, "composite", "user_model", "user_tier", "high_risk", "similar", "default")),
+        ):
+            if assignment.get(key) not in choices:
+                raise ValueError(f"{field}.{key} must be one of {choices}")
+        retry_of = assignment.get("retry_of")
+        if retry_of is not None and (not isinstance(retry_of, str) or retry_of not in seen):
+            raise ValueError(f"{field}.retry_of must reference an earlier assignment_id")
+        promotions = assignment.get("promotions", [])
+        if not isinstance(promotions, list):
+            raise ValueError(f"{field}.promotions must be an array")
+        for promotion in promotions:
+            if (not isinstance(promotion, dict) or
+                any(not isinstance(promotion.get(key), str) or not promotion[key].strip()
+                    for key in ("task_type", "reason", "evidence")) or
+                promotion.get("from_tier") not in TIERS or promotion.get("to_tier") not in TIERS or
+                promotion["from_tier"] >= promotion["to_tier"] or
+                not isinstance(promotion.get("reused_result"), bool)):
+                raise ValueError(f"{field}.promotions must contain evidence of an upward tier change")
+        usage = assignment.get("usage")
+        if usage is not None:
+            if not isinstance(usage, dict) or any(not name.strip() or type(count) not in (int, float) for name, count in usage.items()):
+                raise ValueError(f"{field}.usage must contain named numeric measurements")
+            for name, count in usage.items():
+                md_value(count, f"{field}.usage.{name}")
+        seen.add(assignment_id)
+        rows.append(dict(assignment, task_id=f"{ticket}/{assignment_id}", promotions=promotions))
+    return rows
+
+
 def report(root, path):
     text = within(root, path).read_text(encoding="utf-8-sig")
     metadata, has_metadata = frontmatter(text)
     for key, value in metadata.items():
-        if key not in ("agents", "models") and isinstance(value, list):
+        if key not in ("agents", "models", "model_assignments") and isinstance(value, list):
             raise ValueError(f"{key} must be a scalar")
     title = metadata.get("title")
     if not title:
@@ -122,18 +198,21 @@ def report(root, path):
         values = metadata.get(key) or []
         if not isinstance(values, list) or any(not isinstance(v, str) or not v.strip() for v in values):
             raise ValueError(f"{key} must be a scalar block list")
-        if key == "models" and any(v.lower() in ("unknown", "unknown model", "model unknown", "모델 미확정", "미확인 모델") for v in values):
+        if key == "models" and any(v.lower() in UNKNOWN_MODELS for v in values):
             raise ValueError("models must contain confirmed actual models, without placeholders")
         lists[key] = list(dict.fromkeys(values))
     estimated = md_value(metadata.get("estimated_md"), "estimated_md")
     final = md_value(metadata.get("final_md"), "final_md")
     legacy_md = md_value(metadata.get("md"), "md")
     representative = final if final is not None else legacy_md if legacy_md is not None else estimated
-    return dict(ticket=metadata.get("ticket") or (legacy_ticket[1] if legacy_ticket else None), title=title, date=date_value, status=status, work_status=work_status,
+    ticket = metadata.get("ticket") or (legacy_ticket[1] if legacy_ticket else None)
+    assignments = model_assignments(metadata.get("model_assignments"), ticket)
+    lists["models"] = list(dict.fromkeys(lists["models"] + [a["actual_model"] for a in assignments if a.get("actual_model")]))
+    return dict(ticket=ticket, title=title, date=date_value, status=status, work_status=work_status,
                 recording_issue=(metadata.get("recording_issue") or "").strip() or None,
                 size=size, estimated_md=estimated, final_md=final, md=representative,
                 project=metadata.get("project") or "UNKNOWN", type=metadata.get("type") or "UNKNOWN",
-                path=path.relative_to(root).as_posix(), metadata=has_metadata, content=text, **lists)
+                path=path.relative_to(root).as_posix(), metadata=has_metadata, content=text, model_assignments=assignments, **lists)
 
 
 def read_decisions(root):
