@@ -10,10 +10,9 @@ const script = path.join(__dirname, 'spawn-model-guard.cjs');
 const taskType = 'git_status';
 const profile = resolveSelection({ taskType }).candidates[0];
 const otherProfile = resolveSelection({ taskType: 'related_multi_file_change' }).candidates[0];
-const selection = { taskType, reason: 'Run the specified status check.' };
-const message = `AI Office selection: ${JSON.stringify(selection)}\nCollect the status output.`;
-const toolInput = { model: profile.model, reasoning_effort: profile.reasoning_effort, message, fork_turns: 'none' };
-
+const { taskName } = require('./spawn-task-selection.cjs');
+const name = taskName('test_status', { taskType });
+const toolInput = { model: profile.model, reasoning_effort: profile.reasoning_effort, task_name: name, fork_turns: 'none' };
 function runHook(tool_input, tool_name = 'spawn_agent', hook_event_name = 'PreToolUse') {
   return runRawHook(JSON.stringify({ tool_input, tool_name, hook_event_name }));
 }
@@ -34,7 +33,8 @@ function assertDenied(output, reason) {
 test('permits the matching model and effort on spawn_agent and Agent', () => {
   assert.deepEqual(runHook(toolInput), {});
   assert.deepEqual(runHook(toolInput, 'Agent'), {});
-  assert.deepEqual(runHook({ ...toolInput, message: message.replace('\n', '\r\n') }), {});
+  assert.deepEqual(runHook({ ...toolInput, message: 'gAAAAAB_encrypted_payload' }, 'collaborationspawn_agent'), {});
+  assert.deepEqual(runHook({ ...toolInput, message: 'AI Office selection: {"taskType":"ai_office_operations_design"}' }), {});
 });
 
 test('ignores non-spawn and non-PreToolUse calls', () => {
@@ -42,17 +42,25 @@ test('ignores non-spawn and non-PreToolUse calls', () => {
   assert.deepEqual(runHook({}, 'spawn_agent', 'PostToolUse'), {});
 });
 
-test('denies malformed input and incomplete selection headers', () => {
+test('denies malformed events or missing/invalid task metadata', () => {
   assertDenied(runRawHook('{invalid'), /Invalid hook JSON/);
-  assertDenied(runHook({ ...toolInput, message: 'Collect the status output.' }), /work context/);
-  assertDenied(runHook({ ...toolInput, message: 'AI Office selection: {}\n  ' }), /work context/);
-  assertDenied(runHook({ ...toolInput, message: 'AI Office selection: {invalid\nWork.' }), /valid JSON/);
-  assertDenied(runHook({ ...toolInput, message: 'AI Office selection: {"taskType":"git_status","reason":" "}\nWork.' }), /concrete reason/);
+  assertDenied(runHook({ ...toolInput, task_name: 'test_status', message: 'AI Office selection: {"taskType":"git_status"}' }), /Set task_name/);
+  assertDenied(runHook({ ...toolInput, task_name: 'test_status__aox_7b' }), /Invalid task_name selection payload/);
+  assertDenied(runHook({ ...toolInput, task_name: 'test_status__ao_git__status' }), /Invalid task_name selection payload/);
 });
 
+test('preserves composite and evidence-based exceptions without reading messages', () => {
+  const request = { taskTypes: ['git_status', 'related_multi_file_change'], compositeReason: 'context_continuity',
+    risk: { taskType: 'deep_core_system_verification', evidence: 'review_scope_1' } };
+  const advancedProfile = resolveSelection(request).candidates[0];
+  const advancedName = taskName('review_scope', request);
+  assert.deepEqual(runHook({ ...toolInput, task_name: advancedName, ...advancedProfile, message: 'gAAAAAB_encrypted' }, 'collaborationspawn_agent'), {});
+  assertDenied(runHook({ ...toolInput, task_name: advancedName }), /ineligible/);
+  assert.throws(() => taskName('review_scope', { ...request, risk: { ...request.risk, evidence: 'private free text' } }), /non-sensitive identifiers/);
+});
 test('validates actual arguments and rejects inherited or wrong-tier profiles', () => {
   const { model, reasoning_effort } = otherProfile;
-  assertDenied(runHook({ ...toolInput, model, reasoning_effort }), /AI Office model selection/);
+  assertDenied(runHook({ ...toolInput, model, reasoning_effort }), /Model and reasoning effort|Model and reasoning_effort/);
   assertDenied(runHook({ ...toolInput, model: undefined }), /AI Office model selection/);
   assertDenied(runHook({ ...toolInput, reasoning_effort: undefined }), /AI Office model selection/);
 });

@@ -157,16 +157,15 @@ Main이 자체 수행하면 READY 요약 후 내부 실행 기준을 정리하�
 
 ## Agent 할당
 
-네 묶음에 작업별 사실을 담는다. 기존 조사 중 필요한 범위·파일 경로와 심볼·의존성과 데이터 흐름·사실과 추론·주의 및 미확인 사항을 해당 묶음에 포함하며 별도 인계 파일은 만들지 않는다. 원본 접근이 불가능하면 필요한 역할·보고 지침을 메시지에 포함한다. 새 spawn 메시지는 [정책의 선택 헤더](model-selection.md#후보-조회와-spawn-검증)로 시작한다. 첫 줄의 작업 유형 ID와 사유는 해당 배정에 맞게 바꾼다.
+네 묶음에 작업별 사실을 담는다. 기존 조사 중 필요한 범위·파일 경로와 심볼·의존성과 데이터 흐름·사실과 추론·주의 및 미확인 사항을 해당 묶음에 포함하며 별도 인계 파일은 만들지 않는다. 원본 접근이 불가능하면 필요한 역할·보고 지침을 메시지에 포함한다. 새 spawn의 `task_name`은 [작업 유형 접미사 또는 예외 입력](model-selection.md#후보-조회와-spawn-검증)을 포함한다.
 
 ```text
-AI Office selection: {"taskType":"find_file_or_code","reason":"지정된 진입점과 정의 위치를 찾습니다."}
 문제·완료 조건: [문제와 요구 결과]
 담당 범위·작업 경계: [파일·책임·다른 담당자 경계]. 다른 담당자의 변경을 되돌리지 않는다. Reviewer에게는 검토 대상 버전(PR head/base 또는 미커밋·미추적 파일 포함)을 명시한다.
 보존할 동작: [확인된 계약·상태·필수 제약과 사용자 결정 또는 보류]
 검증 방법과 기대 결과: [명령·시나리오, 잡으려는 실패, 통과 조건 및 확보된 실행 증거]
 Ticket / Title: [발급된 ID와 업무 제목; 비대상이면 생략]
-표시 제목 / task_name: [Role · Model · Task / role_model_action_target; 모델 정보가 없으면 Role · Task / role_action_target]
+표시 제목 / task_name: [Role · Model · Task / role_model_action_target__ao_<task_type>]
 requested_model / reasoning_effort: [실제 생성 인자에 사용한 값]
 공통 지침: [접근 가능한 역할 TOML과 SKILL 보고 규칙 링크]
 ```

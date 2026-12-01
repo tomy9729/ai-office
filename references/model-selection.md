@@ -24,14 +24,17 @@ Node.js로 설치 checkout에서 실행합니다. 예를 들어 아래 내용을
 node scripts/model-selection.cjs candidates selection.json
 ```
 
-선택한 `model`, `reasoning_effort`를 같은 JSON object에 추가하고 `node scripts/model-selection.cjs validate selection.json`으로 로컬에서 검증할 수 있습니다. 새 배정에는 선택한 값을 도구의 실제 인자에 명시합니다. 할당 `message` 첫 줄은 다음 형식으로 쓰고 둘째 줄부터 완료 조건·범위·보존 사항·검증 방법을 전달합니다.
+선택한 `model`, `reasoning_effort`를 같은 JSON object에 추가하고 `node scripts/model-selection.cjs validate selection.json`으로 사전 확인합니다. 새 호출에서 두 인자와 `fork_turns: "none"`을 명시합니다.
 
-```text
-AI Office selection: {"taskType":"run_tests","reason":"확정된 테스트 계획의 명령을 실행하고 실제 결과를 수집합니다."}
-TestPlanner가 전달한 계획에 있는 세 테스트를 순서대로 실행하고 종료 코드와 실패 로그를 보고합니다.
+일반 배정은 생성 도구의 `task_name`에 `<기존_이름>__ao_<작업_유형_ID>`를 사용합니다. 예를 들어 `test_executor_check_build__ao_run_tests`입니다. 미등록 유형도 소문자·숫자·밑줄을 사용하는 ID로 전달합니다. 작업 목적과 범위, 완료 조건, 선택 사유는 기존 배정 메시지와 해당 Report에 기록합니다.
+
+복합 작업, 유사 유형, 사용자 지정, 고위험, 승급에는 같은 정책 JSON을 사용해 이름을 생성합니다. 예외의 `evidence`는 `review_note_1`처럼 Report의 근거를 참조하는 짧은 ID를 넣습니다. 작업 이름은 평문으로 노출되며 인코딩으로 숨겨지지 않으므로 실제 근거·업무 데이터는 배정 메시지와 Report에 기록합니다.
+
+```powershell
+node scripts/model-selection.cjs task-name selection.json reviewer_check_core
 ```
 
-Codex에서 신뢰한 [PreToolUse hook](https://learn.chatgpt.com/docs/hooks#pretooluse)이 실행되는 경우, [spawn-model-guard.cjs](../scripts/spawn-model-guard.cjs)가 `spawn_agent` (`Agent` 별칭) 호출의 헤더·사유 존재 여부와 실제 `model`·`reasoning_effort` 인자를 검사합니다. 작업 유형에 배정된 계층, 허용 예외의 입력 구조 및 인벤토리 프로필을 기준으로 위반 호출을 거부합니다. Main은 작업 분류의 정확성, 사용자의 실제 지정, 예외·승급 근거의 사실성, 현재 계정에서의 사용 가능성, 호출 뒤 관측한 모델과 결과를 확인합니다.
+명령이 출력한 전체 문자열을 `task_name`에 전달합니다. 신뢰된 [PreToolUse 훅](https://learn.chatgpt.com/docs/hooks#pretooluse)은 `task_name`의 정책 입력과 실제 `model`·`reasoning_effort`·`fork_turns`만 검사합니다. [Codex V2는 배정 메시지를 암호화](https://github.com/openai/codex/pull/26210)하므로 배정 본문은 읽지 않습니다. Main은 작업 분류의 정확성, 사용자의 실제 지정, 예외·승급 근거의 사실성, 현재 계정에서의 사용 가능성, 호출 뒤 관측한 모델과 결과를 확인합니다.
 
 후속 task는 현재 적용되는 모델 조합을 확인하고 새 작업을 같은 정책으로 재판정합니다. `followup_task`는 모델·effort 변경 인자를 제공하지 않습니다. 기존에 설정한 조합이 새 작업에 맞는지와 역할·범위·리뷰 독립성을 확인해 재사용합니다. 조합이나 독립성이 맞지 않거나 기존 설정을 확인할 수 없으면 필요한 맥락과 근거를 전달해 새로 생성합니다. `list_agents`의 이름은 실행 모델의 확인 근거가 아닙니다. 이 사전 확인과 기록은 Main의 운영 책임이며 spawn hook은 후속 배정을 검사하지 않습니다.
 

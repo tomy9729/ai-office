@@ -149,17 +149,27 @@ function validateSelection(request, pair, inventory) {
     candidate.model === pair.model && candidate.reasoning_effort === pair.reasoning_effort
   ));
   requireValue(profile,
-    'Model and reasoning_effort are ineligible for this selection. Use a supported assessed pair from candidates');
+    'Model and reasoning_effort are ineligible for this selection' +
+      (result.selectedTier ? ' (' + result.selectedTier + ')' : '') + '. Use a supported assessed pair from candidates');
   return {...result, selectedTier: profile.tier, model: profile.model, reasoning_effort: profile.reasoning_effort};
 }
 
 if (require.main === module) {
   try {
-    const [command, selectionPath, inventoryPath, ...extra] = process.argv.slice(2);
+    const [command, selectionPath, thirdArg, ...extra] = process.argv.slice(2);
+    if (command === 'task-name') {
+      requireValue(selectionPath && thirdArg && extra.length === 0,
+        'Usage: node scripts/model-selection.cjs task-name <selection.json> <base>');
+      const { taskName } = require('./spawn-task-selection.cjs');
+      const { model, reasoning_effort, reason, ...request } = readJson(selectionPath);
+      resolveSelection(request);
+      process.stdout.write(taskName(thirdArg, request) + '\n');
+      return;
+    }
     requireValue(['candidates', 'validate'].includes(command) && selectionPath && extra.length === 0,
       'Usage: node scripts/model-selection.cjs <candidates|validate> <selection.json> [inventory.json]');
     const request = readJson(selectionPath);
-    const inventory = loadInventory(inventoryPath);
+    const inventory = loadInventory(thirdArg);
     const result = command === 'candidates'
       ? resolveSelection(request, inventory)
       : validateSelection(request, request, inventory);

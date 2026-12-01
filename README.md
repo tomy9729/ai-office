@@ -1,6 +1,6 @@
 # AI Office
 
-Version: **1.0.0**
+Version: **1.0.1**
 Source of Truth: [tomy9729/ai-office](https://github.com/tomy9729/ai-office)
 
 AI Office는 대표(User)의 요청을 업무 조율자(Main)가 분석하고 필요한 담당자(Sub Agent)와 함께 수행하는 수평 원팀입니다. Main은 상사가 아니며 역할과 모델에 서열을 두지 않습니다. 회사·프로젝트 지식은 외부 Plugin, Skill 또는 프로젝트 AGENTS.md에 둡니다.
@@ -67,6 +67,8 @@ python scripts/generate_dashboard.py --workspace /path/to/workspace --timezone A
 Report·INDEX·필요한 Decision 저장 뒤 실행합니다. `--date`는 스냅샷 기간의 기준일이고 기본값은 지정 timezone의 현재 날짜입니다. 해당 일·주·월 파일 하나씩을 갱신합니다. DB·서버·watcher·실시간 Agent 상태 수집은 추가하지 않습니다. 상세 규칙과 제한은 [Workspace 규칙](references/workspace.md), metadata 예시는 [템플릿](references/templates.md)을 따릅니다.
 
 ## 변경 이력
+
+1.0.1은 Codex V2에서 암호화되는 배정 메시지 대신 생성 인자의 평문 작업 이름에서 계층 정책을 확인합니다.
 
 1.0.0은 역할별·비용 우선 모델 선택을 작업 유형별 T1~T5 매핑, 런타임 모델 인벤토리, 실행 전 검증 hook과 배정 기록으로 교체한 MAJOR 변경입니다. 기존 설치는 [spawn hook 설치](#spawn-hook-설치)에 따라 이전 hook 설정을 전환합니다. 과거 보고서는 기존 형식으로 읽고 배정값을 소급 추정하지 않습니다.
 
@@ -172,7 +174,7 @@ Node.js를 사용할 수 있고 Codex가 `PreToolUse` 및 `spawn_agent` hook을 
 }
 ```
 
-이전의 `spawn-model-guard.cjs`를 참조하는 기존 항목이 있으면 해당 항목의 `command`만 설치 checkout의 스크립트로 바꿉니다. 다른 hook과 Codex 설정을 보존합니다. 위 사용자 설정 matcher가 검사하는 spawn에는 [AI Office 배정 헤더](references/model-selection.md#후보-조회와-spawn-검증)가 필요합니다.
+이전의 `spawn-model-guard.cjs`를 참조하는 기존 항목이 있으면 해당 항목의 `command`만 설치 checkout의 스크립트로 바꿉니다. 다른 hook과 Codex 설정을 보존합니다. 위 사용자 설정 matcher가 검사하는 spawn에는 [AI Office 작업 유형 접미사](references/model-selection.md#후보-조회와-spawn-검증)가 필요합니다.
 
 설정 변경 뒤 Codex의 **Settings > Hooks** 또는 CLI의 `/hooks`에서 해당 항목과 스크립트를 검토하고 신뢰를 등록합니다. 다음 세션에서 활성 상태와 허용·거부 동작을 [테스트 가이드](references/testing.md#모델-선택-검증)로 확인합니다. hook을 지원하지 않거나 신뢰 검토가 완료되지 않은 경우 Main이 CLI로 사전 검사하고 런타임의 강제 적용 여부를 별도로 보고합니다. [Codex Hooks 문서](https://learn.chatgpt.com/docs/hooks)
 
@@ -223,6 +225,7 @@ ai-office/
 ├─ references/templates.md
 ├─ references/workspace.md
 ├─ scripts/model-selection.cjs
+├─ scripts/spawn-task-selection.cjs
 ├─ scripts/spawn-model-guard.cjs
 ├─ scripts/test_model_selection.cjs
 ├─ scripts/test_spawn_model_guard.cjs
