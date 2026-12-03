@@ -40,6 +40,8 @@ node scripts/t3-model-selection.cjs -
 node scripts/t3-model-selection.cjs request.json capabilities.json
 ```
 
+기본 후보 조회에서는 `request.providerInstanceId`를 생략해 작업에 적격한 모든 제공자를 평가합니다. 사용자가 특정 제공자를 지정했거나 작업에 필요한 도구가 특정 제공자에서만 동작할 때만 이 필드로 후보를 제한합니다.
+
 `candidates`의 순서대로 작업 권한과 데이터 범위, 승인 및 과금 조건에 맞는 후보를 확인합니다. Main은 선택한 `candidates[].target`의 `providerInstanceId`, `model`, `options`를 그대로 `delegate_task`에 전달합니다. 원본 역할 지침과 업무 조건의 전달은 [작업 운영](../SKILL.md#작업-운영)을 따릅니다. 네이티브 배정은 각 호스트의 기존 절차를 따릅니다.
 
 [T3 Code 모델 정책](../scripts/t3-model-policy.json)의 각 프로필은 제공자 종류, 모델 ID, 계층, 근거와 필요한 경우 추론 옵션을 선언합니다. 같은 계층에서 `taskTypes`에 실제 작업 유형이 있는 프로필이 우선하며, 그다음 정책 배열 순서를 따릅니다. 동일 프로필을 여러 인스턴스가 지원하면 상속된 제공자, capability 응답 순서로 정렬합니다. `request.providerInstanceId`를 지정하면 해당 인스턴스만 대상으로 삼고, `userOverride`의 명시값도 그대로 제약으로 적용합니다. 런타임에 정확한 모델과 필요한 옵션 값이 있는 조합만 사용합니다.
