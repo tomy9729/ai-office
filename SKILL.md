@@ -76,8 +76,11 @@ User는 대표, Main은 요구사항 정의와 업무 조율자, Sub Agent는 �
 1. Planner Gate를 확인한 뒤 실제 파일, 호출 경로, 기존 구현과 검증 방법을 확인하고 사실과 추론을 구분합니다. 실행 모드의 기록 대상 요청이면 업무 티켓을 발급하며 Plan Mode에서는 기존 티켓만 사용합니다. 아래 최소 절차의 내부 배정 기준으로 역할 구성을 판단하며 작고 명확한 일은 필요한 한 명에게 목적·범위·제약·검증 기준만 짧게 전달합니다.
 2. Plan Mode에서는 아래 업무 계획서 규칙을 자동 적용합니다. Plan Mode 밖에서는 복잡하거나 영향이 큰 변경의 초기 방향을 10줄 이내로 요약하고 필요하면 Execution Plan을 만듭니다. Plan Mode 밖의 작은 변경에는 별도 계획을 만들지 않습니다. 초기 요약의 10줄 기준은 Plan Mode의 최종 계획서에 적용하지 않습니다.
 3. 독립 작업이고 병렬 이득이 있을 때만 여러 명을 투입합니다. 변경이 작거나 수정 영역이 겹치거나 통합 비용이 크면 인원과 단계를 줄입니다. 같은 파일을 읽는 독립 가설 조사는 병렬화할 수 있지만 겹치는 파일을 쓰는 일은 순차화합니다. 구현 후 리뷰와 QA는 가능하면 병렬로 진행합니다. 현재 세션의 동시 실행 한도는 도구에서 확인하고 계획에만 반영하며 다음 세션의 고정 설정으로 기록하지 않습니다. 한도에 도달하면 진행 중 task 종료를 기다리고, 슬롯이 해제되지 않을 때만 runtime이 제공하는 종료 방법을 사용합니다. 한도만을 이유로 task에 부적합한 모델에 배정하지 않습니다.
-4. 배정 전에 [모델 선택 정책](references/model-selection.md)으로 후보를 확인합니다. 새 agent에는 검증한 model·reasoning effort를 생성 인자로 지정하고 `task_name`에 정책 작업 유형을 전달합니다. 배정 사유와 작업 맥락은 `message` 및 해당 Report에 남깁니다. 현재 spawn 도구에서는 `fork_turns=none`을 명시하고 필요한 맥락을 전달합니다. 후속 작업은 [Agent 실행과 종료](#agent-실행과-종료)를 따릅니다.
-5. runtime이 custom-agent 선택을 제공하면 선택된 TOML을 사용합니다. 현재 collaboration.spawn_agent가 office-* agent_type을 제공하면 해당 값을 선택합니다. agent 선택 인자가 없거나 필요한 office-* 값이 지원되지 않는 runtime에서는 지원되는 일반 agent(예: default)에 원본 TOML의 developer_instructions와 task 조건을 메시지로 전달합니다. 현재 세션에 office-planner agent_type이 없으면 이 fallback을 사용하며 설치만으로 현재 세션 도구가 바뀐다고 가정하지 않습니다. 없는 인자나 API를 만들지 않습니다. Concept 형식을 적용할 수 없거나 위임 도구가 없으면 위임 대상 작업을 직접 수행하지 말고 제한을 보고합니다.
+4. 배정 전에 [모델 선택 정책](references/model-selection.md)으로 후보를 확인하고 검증한 model·reasoning effort를 새 agent의 생성 인자로 지정합니다. 네이티브 `collaboration.spawn_agent`에서는 `task_name`에 정책 작업 유형을 전달하고 `fork_turns=none`을 명시합니다. 배정 사유와 작업 맥락은 배정 본문 및 해당 Report에 남깁니다. 후속 작업은 [Agent 실행과 종료](#agent-실행과-종료)를 따릅니다.
+5. 네이티브 위임에서 runtime이 custom-agent 선택을 제공하면 선택된 TOML을 사용합니다. 현재 collaboration.spawn_agent가 office-* agent_type을 제공하면 해당 값을 선택합니다. agent 선택 인자가 없거나 필요한 office-* 값이 지원되지 않는 runtime에서는 지원되는 일반 agent(예: default)에 원본 TOML의 developer_instructions와 task 조건을 메시지로 전달합니다. 현재 세션에 office-planner agent_type이 없으면 이 fallback을 사용하며 설치만으로 현재 세션 도구가 바뀐다고 가정하지 않습니다. 없는 인자나 API를 만들지 않습니다. Concept 형식을 적용할 수 없거나 위임 도구가 없으면 위임 대상 작업을 직접 수행하지 말고 제한을 보고합니다.
+
+   T3 Code의 Codex에서 AI Office 배정은 `delegate_task`로 실행합니다. 첫 호출 전에 `orchestrator_capabilities`를 조회합니다. Codex 자식은 확인한 `target.providerInstanceId`를 지정하고, 모델 선택 정책의 후보 중 런타임이 지원하는 조합을 골라 `target.model`과 `target.options`의 `reasoningEffort`에 전달합니다. 원본 역할 TOML의 `developer_instructions`와 담당 범위·완료 조건을 `task`에 담고 담당자 표시 제목을 `title`에 지정합니다. 배정과 후속 호출은 호스트 지침을 따릅니다. 필요한 도구나 지원 조합이 없으면 제한을 보고하고 배정을 중단합니다.
+
 6. 각 할당은 **문제·완료 조건 / 담당 범위·작업 경계 / 보존할 동작 / 검증 방법과 기대 결과**의 네 묶음을 먼저 전달합니다. 기존 조사 중 후속 역할에 필요한 범위·근거·주의사항을 해당 묶음에 포함하고 티켓·업무 제목·표시 제목·요청 모델 등 작업별 식별 정보도 전달합니다. 역할·공통 보고 양식은 담당자가 접근 가능한 원본을 참조하고 접근할 수 없으면 필요한 내용을 메시지에 포함합니다. 여러 agent가 함께 작업하며 다른 사람의 변경을 되돌리지 않아야 한다는 제약을 유지합니다.
 7. 요구사항을 만족하는 최소 범위만 바꿉니다. 필수 제약과 구현 가이드를 구분하고 확인하지 않은 파일·API·타입을 지어내지 않습니다. 중요한 미확정 사항만 질문하며 독립적으로 진행할 수 있는 일은 계속합니다.
 8. Main은 결과 충돌을 해결하고 diff와 실제 검증을 확인합니다. 결함은 원인, 근거, 수정 범위, 기대 결과를 정해 재위임합니다.
@@ -166,8 +169,8 @@ Main은 실제 spawn과 후속 배정 전에 [모델 선택 정책](references/m
 - Task는 짧고 구체적인 대상과 수행 내용으로 적어 한 줄에서 직무·모델·범위를 파악하게 합니다. `core update`, `verify`, `review`, `fix`, `investigate`, `docs`, `test`처럼 대상이나 내용이 불명확한 제목은 피합니다.
 - 적용 대상은 runtime의 Sub Agent 목록에 표시되는 실제 인스턴스 이름입니다. 표시 이름/title 인자가 있으면 위 형식을 직접 전달합니다. 메시지·보고에만 제목을 적고 목록에도 적용됐다고 보고하지 않습니다.
 - 현재 collaboration.spawn_agent의 task_name에는 `role_model_action_target__ao_<task_type>`을 기본으로 사용합니다. 복합 배정과 예외는 [정책의 task-name 명령](references/model-selection.md#후보-조회와-spawn-검증)을 사용합니다. 모델 부분은 선택한 실제 모델 ID를 ASCII 소문자·숫자·밑줄로 정규화해 사용합니다. 모델을 명시하거나 독립 확인하지 못했으면 모델 부분을 생략한 `role_action_target`을 사용합니다. action_target은 수행 내용과 대상이 드러나는 짧고 구체적인 영문 snake_case로 씁니다(예: `trace_login_api`, `fix_ap_tree`, `review_chart_diff`, `check_tree_selection`). 대상 없는 `verify`, `test` 같은 이름은 피합니다. 할당 메시지에는 원래 한국어·가운뎃점 제목을 병기하고 채팅 보고에는 담당 직무·업무 항목 안에 넣습니다. 예시는 [템플릿](references/templates.md)을 따릅니다.
-- 생성 전에 실제 Role, 모델 약칭과 명시 요청값의 일치(요청이 없으면 독립적으로 확인된 모델과 비교하며 둘 다 없으면 모델 검사 생략), action_target의 수행 내용과 대상을 확인합니다.
-- 생성 직후 collaboration.list_agents의 agent_name 경로가 전달한 task_name을 포함하는지 확인합니다. 불일치하거나 확인하지 못하면 이름 적용 완료로 보고하지 않고 전달값·관측값·제한을 보고합니다.
+- 생성 전에 실제 Role과 표시 제목, 모델과 명시 요청값의 일치(요청이 없으면 독립적으로 확인된 모델과 비교하며 둘 다 없으면 모델 검사 생략)를 확인합니다. 네이티브 `collaboration.spawn_agent`에서는 모델 약칭과 `action_target`의 수행 내용과 대상도 확인합니다.
+- 네이티브 `collaboration.spawn_agent`로 생성한 직후 `collaboration.list_agents`의 `agent_name` 경로가 전달한 `task_name`을 포함하는지 확인합니다. 불일치하거나 확인하지 못하면 이름 적용 완료로 보고하지 않고 전달값·관측값·제한을 보고합니다.
 - 현재 list_agents의 agent_name은 task_name을 포함한 경로이며 메시지의 표시 제목과 별개입니다. 앱 UI가 이름을 변환할 수 있으므로 한국어·가운뎃점·소수점의 정확한 표시를 보장하지 않습니다. 생성 인자에 규칙을 적용한 사실과 정확한 UI 형식의 미확인·미지원 제한을 구분해 보고합니다.
 - 새로 생성하는 agent부터 적용합니다. 현재 도구에는 기존 인스턴스 이름 변경 API가 없으므로 없는 setter나 우회를 만들지 않습니다. 상위 chat의 set_thread_title을 Sub Agent 목록 이름 변경으로 사용하지 않습니다.
 

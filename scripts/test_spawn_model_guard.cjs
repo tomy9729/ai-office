@@ -7,18 +7,24 @@ const test = require('node:test');
 const { resolveSelection } = require('./model-selection.cjs');
 
 const script = path.join(__dirname, 'spawn-model-guard.cjs');
+const t3Markers = ['T3CODE_THREAD_ID', 'T3CODE_CLI_PATH', 'T3CODE_DESKTOP_HOST_SCOPE'];
+const hookEnv = { ...process.env };
+for (const marker of t3Markers) {
+  delete hookEnv[marker];
+}
+
 const taskType = 'git_status';
 const profile = resolveSelection({ taskType }).candidates[0];
 const otherProfile = resolveSelection({ taskType: 'related_multi_file_change' }).candidates[0];
 const { taskName } = require('./spawn-task-selection.cjs');
 const name = taskName('test_status', { taskType });
 const toolInput = { model: profile.model, reasoning_effort: profile.reasoning_effort, task_name: name, fork_turns: 'none' };
-function runHook(tool_input, tool_name = 'spawn_agent', hook_event_name = 'PreToolUse') {
-  return runRawHook(JSON.stringify({ tool_input, tool_name, hook_event_name }));
+function runHook(tool_input, tool_name = 'spawn_agent', hook_event_name = 'PreToolUse', env = hookEnv) {
+  return runRawHook(JSON.stringify({ tool_input, tool_name, hook_event_name }), env);
 }
 
-function runRawHook(input) {
-  const result = spawnSync(process.execPath, [script], { input, encoding: 'utf8' });
+function runRawHook(input, env = hookEnv) {
+  const result = spawnSync(process.execPath, [script], { input, encoding: 'utf8', env });
   assert.ifError(result.error);
   assert.equal(result.status, 0, result.stderr);
   return JSON.parse(result.stdout);
@@ -32,6 +38,7 @@ function assertDenied(output, reason) {
 
 test('permits the matching model and effort on spawn_agent and Agent', () => {
   assert.deepEqual(runHook(toolInput), {});
+  assert.deepEqual(runHook(toolInput, 'spawn_agent', 'PreToolUse', { ...hookEnv, T3CODE_THREAD_ID: '' }), {});
   assert.deepEqual(runHook(toolInput, 'Agent'), {});
   assert.deepEqual(runHook({ ...toolInput, message: 'gAAAAAB_encrypted_payload' }, 'collaborationspawn_agent'), {});
   assert.deepEqual(runHook({ ...toolInput, message: 'AI Office selection: {"taskType":"ai_office_operations_design"}' }), {});
@@ -40,6 +47,22 @@ test('permits the matching model and effort on spawn_agent and Agent', () => {
 test('ignores non-spawn and non-PreToolUse calls', () => {
   assert.deepEqual(runHook({}, 'followup_task'), {});
   assert.deepEqual(runHook({}, 'spawn_agent', 'PostToolUse'), {});
+});
+
+test('denies otherwise valid native spawns in T3 Code', () => {
+  for (const marker of t3Markers) {
+    const env = { ...hookEnv, [marker]: 'test-value' };
+    for (const toolName of ['spawn_agent', 'collaboration.spawn_agent', 'Agent']) {
+      assertDenied(runHook(toolInput, toolName, 'PreToolUse', env), /T3 Code.*delegate_task/);
+    }
+  }
+});
+
+test('checks T3 Code before spawn policy and ignores delegate_task', () => {
+  const env = { ...hookEnv, T3CODE_THREAD_ID: 'test-thread' };
+  assertDenied(runHook({}, 'spawn_agent', 'PreToolUse', env), /T3 Code.*delegate_task/);
+  assert.deepEqual(runHook({}, 'delegate_task', 'PreToolUse', env), {});
+  assert.deepEqual(runHook({}, 'spawn_agent', 'PostToolUse', env), {});
 });
 
 test('denies malformed events or missing/invalid task metadata', () => {

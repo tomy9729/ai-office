@@ -9,6 +9,9 @@ function check(input) {
   if (input.hook_event_name !== 'PreToolUse' || !/^(Agent|.*spawn_agent)$/.test(input.tool_name)) {
     return;
   }
+  if (['T3CODE_THREAD_ID', 'T3CODE_CLI_PATH', 'T3CODE_DESKTOP_HOST_SCOPE'].some((name) => process.env[name]?.trim())) {
+    throw new Error('T3 Code requires delegate_task for AI Office assignments.');
+  }
 
   const { task_name, model, reasoning_effort, fork_turns } = input.tool_input ?? {};
   if (fork_turns !== 'none') {
