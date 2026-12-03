@@ -116,6 +116,8 @@ AI Office는 일을 수행하는 방식을 정합니다. 프로젝트 AGENTS.md�
 
 ## 설치
 
+Claude Code와 Antigravity CLI에서 같은 Git checkout을 사용하려면 [설치 및 검증](references/portable-install.md)을 따릅니다.
+
 새 PC의 로컬 사용자 Skill 발견 경로는 `~/.agents/skills`입니다. 설치본 자체를 원본 Git checkout으로 사용하여 설치본과 변경 원본을 하나로 둡니다. 다음 명령은 PowerShell 기준입니다.
 
 ```powershell

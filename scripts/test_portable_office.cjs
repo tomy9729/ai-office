@@ -1,0 +1,150 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const {spawnSync} = require('node:child_process');
+const fs = require('node:fs');
+const path = require('node:path');
+const test = require('node:test');
+
+const installer = path.join(__dirname, 'install-portable-office.cjs');
+const hook = path.join(__dirname, 'portable-office-hook.cjs');
+const roleDir = path.join(__dirname, '../roles');
+const roles = fs.readdirSync(roleDir).filter(file => /^office-.*\.toml$/.test(file));
+const {taskName} = require('./spawn-task-selection.cjs');
+const prompt = 'AI Office task: explorer_find_file__ao_find_file_or_code\nFind the fixture.';
+const env = {...process.env};
+for (const name of ['CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS', 'CLAUDE_CODE_SUBAGENT_MODEL_FORCE', 'CLAUDE_CODE_EFFORT_LEVEL']) {
+  delete env[name];
+}
+
+function run(script, args, input) {
+  const result = spawnSync(process.execPath, [script, ...args], {input, encoding: 'utf8', env});
+  assert.ifError(result.error);
+  return result;
+}
+
+function fixture(t, platform) {
+  const cache = path.join(__dirname, '../.cache');
+  fs.mkdirSync(cache, {recursive: true});
+  const dir = fs.mkdtempSync(path.join(cache, 'ai office fixture '));
+  t.after(() => fs.rmSync(dir, {recursive: true, force: true}));
+  const agents = path.join(dir, 'agents');
+  const settings = path.join(dir, platform === 'claude' ? 'settings.json' : 'hooks.json');
+  const unrelated = platform === 'claude'
+    ? {env: {OTHER_SETTING: 'keep'}, hooks: {SessionStart: [{hooks: [{type: 'command', command: 'other'}]}]}}
+    : {'another-group': {enabled: false}};
+  fs.writeFileSync(settings, JSON.stringify(unrelated));
+  const install = () => run(installer, [platform, dir]);
+  let installed = install();
+  assert.equal(installed.status, 0, installed.stderr);
+  const first = fs.readFileSync(settings, 'utf8');
+  installed = install();
+  assert.equal(installed.status, 0, installed.stderr);
+  assert.equal(fs.readFileSync(settings, 'utf8'), first);
+
+  const config = JSON.parse(first);
+  const suffixes = platform === 'claude' ? [''] : ['-flash', '-pro'];
+  assert.equal(fs.readdirSync(agents).length, roles.length * suffixes.length);
+  for (const file of roles) {
+    const body = fs.readFileSync(path.join(roleDir, file), 'utf8').replace(/\r\n/g, '\n').split('"""')[1].trim();
+    for (const suffix of suffixes) {
+      const written = fs.readFileSync(path.join(agents, file.replace('.toml', suffix + '.md')), 'utf8');
+      assert.ok(written.includes(body), file);
+    }
+  }
+  const emit = event => {
+    const result = run(hook, [platform, agents], JSON.stringify(event));
+    assert.equal(result.status, 0, result.stderr);
+    return JSON.parse(result.stdout);
+  };
+  return {agents, config, emit, install, settings, unrelated};
+}
+
+test('Claude installer preserves settings and startup and checks the requested model and effort', t => {
+  const {config, emit, agents, install, settings, unrelated} = fixture(t, 'claude');
+  assert.deepEqual(config.env, unrelated.env);
+  assert.deepEqual(config.hooks.SessionStart[0], unrelated.hooks.SessionStart[0]);
+  const handler = config.hooks.SessionStart[1].hooks[0];
+  assert.deepEqual(handler.args, [hook, 'claude', agents]);
+  assert.equal(config.hooks.PreToolUse.length, 1);
+  const result = run(handler.args[0], handler.args.slice(1), JSON.stringify({hook_event_name: 'SessionStart'}));
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(JSON.parse(result.stdout).hookSpecificOutput.additionalContext, /SKILL\.md.*\n[\s\S]*보고자/);
+  const delegate = (overrides = {}) => emit({
+    hook_event_name: 'PreToolUse', tool_name: 'Agent',
+    tool_input: {subagent_type: 'office-explorer', model: 'sonnet', effort: 'medium', prompt, ...overrides},
+  });
+  assert.deepEqual(delegate(), {});
+  for (const overrides of [{model: 'opus'}, {effort: 'high'}, {effort: null}, {prompt: 'Missing task type'}]) {
+    assert.equal(delegate(overrides).hookSpecificOutput.permissionDecision, 'deny');
+  }
+  assert.equal(delegate({subagent_type: 'general-purpose'}).hookSpecificOutput.permissionDecision, 'deny');
+  assert.deepEqual(delegate({subagent_type: 'Explore', prompt: 'Unrelated call'}), {});
+  assert.deepEqual(delegate({subagent_type: 'office-product-assistant', prompt: 'Unrelated call'}), {});
+
+  const unmanaged = path.join(agents, 'office-explorer.md');
+  fs.writeFileSync(unmanaged, 'user-owned');
+  const previous = fs.readFileSync(settings, 'utf8');
+  const failed = install();
+  assert.notEqual(failed.status, 0);
+  assert.match(failed.stderr, /unmanaged agent/);
+  assert.equal(fs.readFileSync(unmanaged, 'utf8'), 'user-owned');
+  assert.equal(fs.readFileSync(settings, 'utf8'), previous);
+});
+
+test('Antigravity startup and registered role models share the task policy', t => {
+  const {config, emit, agents, unrelated} = fixture(t, 'antigravity');
+  assert.deepEqual(config['another-group'], unrelated['another-group']);
+  assert.equal(config['ai-office'].SessionStart.length, 1);
+  assert.equal(config['ai-office'].PreToolUse.length, 1);
+  const startup = spawnSync(config['ai-office'].SessionStart[0].command, {
+    shell: true, input: '{"hookEventName":"SessionStart"}', encoding: 'utf8', env,
+  });
+  assert.ifError(startup.error);
+  assert.equal(startup.status, 0, startup.stderr);
+  assert.match(JSON.parse(startup.stdout).injectSteps[0].systemMessage.systemMessage, /SKILL\.md.*\n[\s\S]*보고자/);
+  const delegate = (...specs) => emit({
+    hookEventName: 'PreToolUse',
+    toolCall: {name: 'invoke_subagent', args: {Subagents: specs}},
+  });
+  const spec = {TypeName: 'office-explorer-flash', Prompt: prompt, Role: 'Explorer'};
+  assert.equal(delegate(spec).decision, 'allow');
+  const workspaceRoles = path.join(agents, '..', 'workspace', '.agents', 'agents');
+  fs.mkdirSync(workspaceRoles, {recursive: true});
+  fs.writeFileSync(path.join(workspaceRoles, spec.TypeName + '.md'), 'local override');
+  const shadowed = emit({
+    hookEventName: 'PreToolUse', cwd: path.join(workspaceRoles, '../..'),
+    toolCall: {name: 'invoke_subagent', args: {Subagents: [spec]}},
+  });
+  assert.match(shadowed.reason, /shadows the installed AI Office role/);
+  assert.equal(delegate({TypeName: 'research', Prompt: 'Unrelated call'}).decision, 'allow');
+  assert.equal(delegate({TypeName: 'office-product-assistant', Prompt: 'Unrelated call'}).decision, 'allow');
+  assert.equal(delegate({...spec, TypeName: 'research'}).decision, 'deny');
+  assert.equal(delegate(spec, {...spec, TypeName: 'office-explorer-pro'}).decision, 'deny');
+  const exception = taskName('explorer_find_file', {
+    taskType: 'find_file_or_code', userOverride: {model: 'pro', evidence: 'explicit_request'},
+  });
+  assert.equal(delegate({...spec, TypeName: 'office-explorer-pro', Prompt: 'AI Office task: ' + exception}).decision, 'allow');
+  const definition = path.join(agents, spec.TypeName + '.md');
+  fs.writeFileSync(definition, fs.readFileSync(definition, 'utf8').replace('model: flash', 'model: pro'));
+  assert.match(delegate(spec).reason, /must declare model: flash/);
+});
+
+test('model policy CLI selects the portable inventory and encodes provider-specific exceptions', t => {
+  const {agents} = fixture(t, 'antigravity');
+  const selection = path.join(agents, 'selection.json');
+  const cli = path.join(__dirname, 'model-selection.cjs');
+  fs.writeFileSync(selection, JSON.stringify({taskType: 'find_file_or_code', userOverride: {model: 'pro', evidence: 'explicit_request'}}));
+  const profile = run(cli, ['candidates', selection, '--runtime=antigravity']);
+  assert.equal(profile.status, 0, profile.stderr);
+  const {candidates} = JSON.parse(profile.stdout);
+  assert.ok(candidates.length);
+  assert.ok(candidates.every(({model}) => model === 'pro'));
+  const name = run(cli, ['task-name', selection, 'explorer_find_file', '--runtime=antigravity']);
+  assert.equal(name.status, 0, name.stderr);
+  assert.match(name.stdout, /^explorer_find_file__aox_/);
+  fs.writeFileSync(selection, JSON.stringify({taskType: 'find_file_or_code', model: 'flash'}));
+  assert.equal(run(cli, ['validate', selection, '--runtime=antigravity']).status, 0);
+  fs.writeFileSync(selection, JSON.stringify({taskType: 'find_file_or_code', model: 'flash', reasoning_effort: 't2'}));
+  assert.notEqual(run(cli, ['validate', selection, '--runtime=antigravity']).status, 0);
+});

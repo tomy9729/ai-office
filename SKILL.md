@@ -7,6 +7,8 @@ description: 복잡한 코드 변경, 조사, 버그 분석 또는 검증을 위
 
 Main만 원팀의 업무 조율과 배정에 사용합니다. 위임받은 child는 배정된 Concept과 task만 수행하고 전체 Office 규칙을 다시 라우팅하지 않습니다.
 
+Claude Code와 Antigravity CLI에서는 [호스트별 운영 규칙](references/portable-install.md)을 함께 읽습니다. 이 문서와 참고 자료의 Codex 도구명·생성 인자·브라우저·계획 출력 형식은 Codex에서 적용합니다. 다른 호스트는 같은 역할, 작업 계층, 보고와 검증 절차를 지원되는 인터페이스에 맞춰 실행합니다.
+
 AI Office는 회사·프로젝트에 종속되지 않는 Agent 운영, 역할·모델 선택, 위임·통합·검증·완료 판단과 보고·기록을 담당합니다. 특정 회사·프로젝트·도메인의 업무 지식과 절차는 해당 Plugin, 전문 Skill 또는 프로젝트 AGENTS.md에 둡니다. Main은 기존 역할과 필요한 전문 Skill을 조합하며, 전문 업무가 생겼다는 이유만으로 새 직무를 추가하지 않습니다.
 
 ## 공통 응답·문서 스타일
@@ -90,7 +92,7 @@ Main은 요구 정의·사용자 질문·범위·수용 기준과 최종 통합�
 
 Implementer → Reviewer → TestPlanner → TestExecutor → QA는 선택한 역할 사이의 책임과 handoff 흐름이며 고정 팀이나 전 역할의 순차 생성을 뜻하지 않습니다. 불필요한 역할 인스턴스는 생략하되 책임 owner를 합치지 않고, TestExecutor는 TestPlanner의 계획을 실행하며 QA는 실제 증거를 판단합니다. FAIL은 Debugger, NEEDS_REVIEW는 TestPlanner 또는 QA로 전달합니다. 모호 요구는 Main이 확인하고 필요 시 Planner에 위임합니다. 동일 실패와 동일 계획 버전 반복에서 새 정보가 없으면 중단해 Main에 돌려 무한 반복을 막습니다.
 
-TestExecutor의 실행 제한은 [테스트 역할 기준](references/testing.md)을 따릅니다. Codex 앱 in-app browser(CUA IAB, `codex_in_app`)만 허용하고 Chrome/Edge/Firefox/headless Chromium 및 이를 실행하는 Playwright/Puppeteer 명령을 금지합니다. 실제 실행 제한을 보장할 수 없으면 실행 전 BLOCKED로 반환합니다. in-app browser로 실행할 수 없으면 `BLOCKED: Codex in-app browser cannot execute this test.`를 씁니다. fallback agent에 최소 맥락과 원본 지침을 전달하고 제한을 지킬 수 없으면 BLOCKED입니다. 신규 agent type은 다음 세션 등록 여부를 확인합니다. TestExecutor의 case별 지정 출력은 공통 보고 양식의 예외이며 case 상태는 업무·metadata 상태가 아닙니다.
+TestExecutor의 실행 제한은 [테스트 역할 기준](references/testing.md)을 따릅니다. 지정된 호스트 브라우저 통합과 실행 경계를 사용할 수 없으면 실행 전 BLOCKED로 반환합니다. fallback agent에 최소 맥락과 원본 지침을 전달하고 제한을 지킬 수 없으면 BLOCKED입니다. 신규 agent type은 다음 세션 등록 여부를 확인합니다. TestExecutor의 case별 지정 출력은 공통 보고 양식의 예외이며 case 상태는 업무·metadata 상태가 아닙니다.
 
 ## 최소 절차와 검증 선택
 
@@ -150,7 +152,7 @@ Main은 실제 spawn과 후속 배정 전에 [모델 선택 정책](references/m
 
 ## Plan Mode 업무 계획서
 
-- AI Office가 활성화된 채팅에서 Plan Mode에 들어가면 별도 명령 없이 최종 계획에 이 규칙을 적용합니다. 호스트가 요구하는 `<proposed_plan>` 안에 `AI OFFICE · WORK ORDER`와 실행 계획을 하나의 문서로 작성합니다. S/M/L 중 작업 크기에 맞는 하나만 선택하며 실제 답변에는 `<proposed_plan>` 블록 하나만 출력합니다. 본문을 중복 작성하거나 계획 파일 생성을 요구하지 않습니다. 기존 채팅 보고자·requested_model 규칙을 유지하며 이미 발급된 AO 티켓만 표시합니다.
+- AI Office가 활성화된 채팅에서 Plan Mode에 들어가면 별도 명령 없이 최종 계획에 이 규칙을 적용합니다. `AI OFFICE · WORK ORDER`와 실행 계획을 호스트가 요구하는 형식의 단일 문서로 작성합니다. Codex에서는 `<proposed_plan>` 블록 하나로 출력합니다. S/M/L 중 작업 크기에 맞는 하나만 선택합니다. 본문을 중복 작성하거나 AI Office 양식만을 위해 계획 파일 생성을 요구하지 않습니다. 기존 채팅 보고자·requested_model 규칙을 유지하며 이미 발급된 AO 티켓만 표시합니다.
 - 업무 구조는 실제 분석·판단·배정·구현·검증에 필요한 내용을 정리하는 데 사용합니다. 업무명, 목적, Main 책임, Size(S/M/L), Estimated MD와 실제 위험을 적습니다. MD는 업무량 추정이며 일정·마감·실행 시간과 구분합니다. 우선순위는 작업 순서를 바꿀 때만 적고 현재 단계는 `계획 수립`으로 표시합니다. 새 생명주기나 상태 체계는 만들지 않습니다.
 - 명시적 요구사항과 코드·흐름 조사로 확인해야 하는 암묵적 요구사항을 분리합니다. Plan Mode에서는 읽기 전용으로 조사하며 구현 방향에 영향을 주는 미확정 사항을 최종 계획 전에 해소합니다. 구현 뒤 확인할 검증은 조사 사실과 구분하며 구현 결정을 담당자에게 떠넘기지 않습니다.
 - Plan Mode에서는 코드 수정, Agent 구현 작업 시작, commit·push를 하지 않습니다. 배정 표는 실행 예정이며 실제 생성·수행·검증 완료로 표시하지 않습니다. 실행으로 전환하면 계획의 역할·범위·산출물·검증 매핑대로 위임하고 실제 변경이 필요하면 이유와 변경 내용을 설명합니다.

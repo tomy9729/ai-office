@@ -1,0 +1,42 @@
+{
+  "claude": {
+    "schemaVersion": 1,
+    "runtime": {
+      "source": "https://code.claude.com/docs/en/sub-agents#choose-an-effort-level and https://code.claude.com/docs/en/model-config#adjust-effort-level",
+      "supported": {
+        "sonnet": ["low", "medium", "high"],
+        "opus": ["high", "max"]
+      }
+    },
+    "assessment": {
+      "source": "Initial Claude Code mapping based on documented alias and effort support. Provider and account availability require runtime confirmation.",
+      "profiles": [
+        {"tier": "T1", "model": "sonnet", "reasoning_effort": "low", "rationale": "Prescribed operations and collection with shallow reasoning."},
+        {"tier": "T2", "model": "sonnet", "reasoning_effort": "medium", "rationale": "Clearly bounded edits and investigations."},
+        {"tier": "T3", "model": "sonnet", "reasoning_effort": "high", "rationale": "General implementation and verification."},
+        {"tier": "T4", "model": "opus", "reasoning_effort": "high", "rationale": "Complex implementation and cross-file reasoning."},
+        {"tier": "T5", "model": "opus", "reasoning_effort": "max", "rationale": "Architecture and high-difficulty reasoning."}
+      ]
+    }
+  },
+  "antigravity": {
+    "schemaVersion": 1,
+    "runtime": {
+      "source": "https://antigravity.google/docs/subagents?app=cli documents custom agent model tiers. The t1–t5 values below are internal policy slots for a shared model and are never sent as effort.",
+      "supported": {
+        "flash": ["t1", "t2"],
+        "pro": ["t3", "t4", "t5"]
+      }
+    },
+    "assessment": {
+      "source": "Initial Antigravity CLI mapping to the two documented non-inheriting custom agent model tiers.",
+      "profiles": [
+        {"tier": "T1", "model": "flash", "reasoning_effort": "t1", "rationale": "Prescribed operations and collection."},
+        {"tier": "T2", "model": "flash", "reasoning_effort": "t2", "rationale": "Clearly bounded edits and investigations."},
+        {"tier": "T3", "model": "pro", "reasoning_effort": "t3", "rationale": "General implementation and verification."},
+        {"tier": "T4", "model": "pro", "reasoning_effort": "t4", "rationale": "Complex implementation and cross-file reasoning."},
+        {"tier": "T5", "model": "pro", "reasoning_effort": "t5", "rationale": "Architecture and high-difficulty reasoning."}
+      ]
+    }
+  }
+}

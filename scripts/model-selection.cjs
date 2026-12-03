@@ -154,25 +154,43 @@ function validateSelection(request, pair, inventory) {
   return {...result, selectedTier: profile.tier, model: profile.model, reasoning_effort: profile.reasoning_effort};
 }
 
+function validateAntigravitySelection(request, model) {
+  requireValue(request?.userOverride?.reasoning_effort == null && request?.reasoning_effort == null,
+    'Antigravity custom agents do not expose a per-agent effort override');
+  const {antigravity} = require('./portable-office-models.json');
+  const result = resolveSelection(request, antigravity);
+  const eligible = [...new Set(result.candidates.map(candidate => candidate.model))];
+  requireValue(eligible.includes(model), 'Antigravity role model is ineligible' +
+    (result.selectedTier ? ' for ' + result.selectedTier : '') +
+    (eligible.length ? '. Use ' + eligible.join(' or ') : '. No supported model matches the selection'));
+  return {...result, model};
+}
+
 if (require.main === module) {
   try {
     const [command, selectionPath, thirdArg, ...extra] = process.argv.slice(2);
+    const runtimeOption = command === 'task-name' ? extra[0] : thirdArg;
+    const runtime = runtimeOption?.startsWith('--runtime=') ? runtimeOption.slice('--runtime='.length) : null;
+    const inventories = runtime !== null ? require('./portable-office-models.json') : {};
+    requireValue(runtime === null || Object.hasOwn(inventories, runtime), 'Runtime must be claude or antigravity');
     if (command === 'task-name') {
-      requireValue(selectionPath && thirdArg && extra.length === 0,
-        'Usage: node scripts/model-selection.cjs task-name <selection.json> <base>');
+      requireValue(selectionPath && thirdArg && extra.length === (runtime ? 1 : 0),
+        'Usage: node scripts/model-selection.cjs task-name <selection.json> <base> [--runtime=claude|antigravity]');
       const { taskName } = require('./spawn-task-selection.cjs');
       const { model, reasoning_effort, reason, ...request } = readJson(selectionPath);
-      resolveSelection(request);
+      resolveSelection(request, inventories[runtime]);
       process.stdout.write(taskName(thirdArg, request) + '\n');
       return;
     }
     requireValue(['candidates', 'validate'].includes(command) && selectionPath && extra.length === 0,
-      'Usage: node scripts/model-selection.cjs <candidates|validate> <selection.json> [inventory.json]');
+      'Usage: node scripts/model-selection.cjs <candidates|validate> <selection.json> [inventory.json|--runtime=claude|antigravity]');
     const request = readJson(selectionPath);
-    const inventory = loadInventory(thirdArg);
+    const inventory = runtime ? inventories[runtime] : loadInventory(thirdArg);
     const result = command === 'candidates'
       ? resolveSelection(request, inventory)
-      : validateSelection(request, request, inventory);
+      : runtime === 'antigravity'
+        ? validateAntigravitySelection(request, request.model)
+        : validateSelection(request, request, inventory);
     process.stdout.write(JSON.stringify(result, null, 2) + '\n');
   } catch (err) {
     process.stderr.write(err.message + '\n');
@@ -180,4 +198,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = {loadInventory, resolveSelection, validateSelection};
+module.exports = {loadInventory, resolveSelection, validateSelection, validateAntigravitySelection};

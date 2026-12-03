@@ -21,7 +21,7 @@
 
 ## TestPlanner 계약
 
-계획은 JSON object이며 `version`, `working_directory`, `order`, 필요하면 `timeout_seconds`, `cleanup`, `cases`를 포함한다. 각 case는 `id`, `title`, `priority`, `type`, `precondition`, `expected`, `pass_condition`, `fail_condition`, `evidence`, `notes`가 필수고 `command` 또는 `action`이 있어야 한다. `type`은 automated/manual/browser 중 하나이고, `category`는 normal/fail/exception/boundary/regression 중 하나다. 사전조건은 배열로 구체적으로 쓰며 실제로 존재하는 실행 절차만 적는다. 브라우저 case에는 `browser: "codex_in_app"`, 실행할 URL을 포함한다.
+계획은 JSON object이며 `version`, `working_directory`, `order`, 필요하면 `timeout_seconds`, `cleanup`, `cases`를 포함한다. 각 case는 `id`, `title`, `priority`, `type`, `precondition`, `expected`, `pass_condition`, `fail_condition`, `evidence`, `notes`가 필수고 `command` 또는 `action`이 있어야 한다. `type`은 automated/manual/browser 중 하나이고, `category`는 normal/fail/exception/boundary/regression 중 하나다. 사전조건은 배열로 구체적으로 쓰며 실제로 존재하는 실행 절차만 적는다. 브라우저 case에는 아래 호스트에 맞는 `browser` 값과 실행할 URL을 포함한다.
 
 ```json
 {
@@ -56,7 +56,9 @@ PASS는 `TP-001 PASS` 한 줄. FAIL은 Expected/Actual/Evidence, BLOCKED는 Reas
 
 Codex 앱 in-app browser(CUA IAB, `codex_in_app`)만 사용한다. Chrome/Edge/Firefox/external 또는 headless Chromium 실행, 이를 시작하는 Playwright/Puppeteer 명령, 시스템 브라우저 설정 변경은 금지한다. in-app browser로 수행할 수 없으면 반드시 `<id> BLOCKED: Codex in-app browser cannot execute this test.` 한 줄을 그대로 쓰고 번역·요약하거나 일반 Reason 형식으로 바꾸지 않는다.
 
-공식 custom-agent TOML은 name/description/developer_instructions와 model/model_reasoning_effort를 지원한다. `features.shell_tool`, `features.apps`, `features.plugins`, `features.memories`, `features.request_permissions_tool`을 false로 설정할 수 있지만 `sandbox_mode`, `approval_policy`, `mcp_servers`, 임의 `allowedBrowsers`/tool deny allowlist로 역할 권한을 격리할 수 있다고 주장하지 않는다. 코드 수정 금지는 지침이지 OS 권한 제거가 아니다. 실행 제한 보장이 불가능하면 BLOCKED다. 기본 agent fallback은 `fork_turns=none`, 최소 맥락과 원본 역할 지침을 포함하고 실행 제한을 강제할 수 없으면 시작하지 않는다. 새 agent_type 발견은 다음 세션에 확인한다. 실행 중 증거가 부족하거나 계획 밖 판단이 필요하면 NEEDS_REVIEW를 반환한다.
+Claude Code는 `claude_chrome`으로 Claude in Chrome 통합을, Antigravity CLI는 `antigravity_browser`로 Antigravity의 브라우저 통합을 사용한다. 계획에 지정된 통합 기능이나 기존 권한으로 실행할 수 없으면 `<id> BLOCKED`와 Reason을 반환한다. 계획 밖의 브라우저 또는 shell 자동화로 전환하거나 시스템 브라우저 설정을 변경하지 않는다. [Claude 브라우저](https://code.claude.com/docs/en/chrome) · [Antigravity 브라우저](https://antigravity.google/docs/subagents)
+
+Codex의 custom-agent TOML은 name/description/developer_instructions와 model/model_reasoning_effort를 지원한다. `features.shell_tool`, `features.apps`, `features.plugins`, `features.memories`, `features.request_permissions_tool`을 false로 설정할 수 있지만 `sandbox_mode`, `approval_policy`, `mcp_servers`, 임의 `allowedBrowsers`/tool deny allowlist로 역할 권한을 격리할 수 있다고 주장하지 않는다. 기본 agent fallback은 `fork_turns=none`, 최소 맥락과 원본 역할 지침을 포함한다. 새 agent_type 발견은 다음 세션에 확인한다. 모든 호스트에서 역할 지침만으로 OS 권한이 바뀌지는 않는다. 실행 제한을 강제할 수 없으면 시작하지 않는다. 실행 중 증거가 부족하거나 계획 밖 판단이 필요하면 NEEDS_REVIEW를 반환한다.
 
 ## 모델 선택 검증
 
