@@ -7,6 +7,8 @@ const taskPrefix = 'AI Office task: ';
 const isOfficePrompt = prompt => typeof prompt === 'string' && prompt.startsWith(taskPrefix);
 const officeType = value => typeof value === 'string' && /^office-[a-z0-9]+(?:-[a-z0-9]+)*$/.test(value) &&
   fs.existsSync(path.join(__dirname, '../roles', value + '.toml'));
+const t3Code = ['T3CODE_THREAD_ID', 'T3CODE_CLI_PATH', 'T3CODE_DESKTOP_HOST_SCOPE'].some(name => process.env[name]?.trim());
+const t3DelegationRequired = 'T3 Code requires delegate_task for AI Office assignments.';
 
 function requestFromPrompt(prompt) {
   const firstLine = typeof prompt === 'string' ? prompt.split(/\r?\n/, 1)[0] : '';
@@ -19,7 +21,9 @@ function requestFromPrompt(prompt) {
 function checkClaude(input) {
   const { tool_input: toolInput } = input;
   const { subagent_type, prompt, model, effort, name, team_name } = toolInput ?? {};
-  if (!officeType(subagent_type)) {
+  const knownRole = officeType(subagent_type);
+  if (t3Code && (knownRole || isOfficePrompt(prompt))) throw new Error(t3DelegationRequired);
+  if (!knownRole) {
     if (isOfficePrompt(prompt)) {
       throw new Error('Use a fresh office-* subagent for AI Office assignments.');
     }
@@ -75,10 +79,17 @@ function checkWorkspaceRole(type, input, configFolder) {
 
 function checkAntigravity(input, agentsDirectory) {
   const { Subagents } = input.toolCall.args ?? {};
-  if (!Array.isArray(Subagents)) throw new Error('Expected a Subagents array in invoke_subagent.');
+  if (!Array.isArray(Subagents)) {
+    if (t3Code) return;
+    throw new Error('Expected a Subagents array in invoke_subagent.');
+  }
   for (const spec of Subagents) {
     const variant = typeof spec?.TypeName === 'string' && /^(office-[a-z0-9-]+)-(flash|pro)$/.exec(spec.TypeName);
-    if (!officeType(variant?.[1])) {
+    const knownVariant = officeType(variant?.[1]);
+    if (t3Code && (knownVariant || officeType(spec?.TypeName) || isOfficePrompt(spec?.Prompt))) {
+      throw new Error(t3DelegationRequired);
+    }
+    if (!knownVariant) {
       if (isOfficePrompt(spec?.Prompt) || officeType(spec?.TypeName)) {
         throw new Error('Use an installed office-* subagent for AI Office assignments.');
       }
@@ -98,21 +109,30 @@ function checkAntigravity(input, agentsDirectory) {
 
 function sessionContext(platform) {
   const checkout = path.resolve(__dirname, '..');
+  const context = [
+    'AI Office 운영 안내입니다. Main은 세션 시작 시 ' + JSON.stringify(path.join(checkout, 'SKILL.md')) + '를 읽고 적용합니다.',
+    '배정받은 담당자는 자신의 직무와 배정 범위를 수행하고 Main에 결과를 보고합니다.',
+    '착수·진행·최종 사용자 응답에 `### 보고 구분 · 업무명` 제목과 `**보고자:** Main · 업무 조율`을 넣습니다. 담당자는 실제 직무를 쓰고, 발급된 Ticket은 제목과 보고자 사이에 표기합니다.',
+  ];
+  if (t3Code) {
+    context.push(
+      'T3 Code의 AI Office 배정은 `delegate_task`를 사용합니다. AI Office 설치 checkout에서 `node scripts/t3-model-selection.cjs -`를 실행합니다. ' +
+      '표준 입력 JSON에 `request`와 `orchestrator_capabilities`의 전체 응답인 `capabilities`를 넣고 선택한 후보의 `target`을 사용합니다.',
+    );
+    return context.join('\n');
+  }
   const profiles = require('./portable-office-models.json')[platform].assessment.profiles;
   const mappings = profiles.map(({ tier, model, reasoning_effort }) => (
     platform === 'claude' ? `${tier} ${model}/${reasoning_effort}` : `${tier} ${model}`
   )).join(', ');
-  return [
-    'AI Office 운영 안내입니다. Main은 세션 시작 시 ' + JSON.stringify(path.join(checkout, 'SKILL.md')) + '를 읽고 적용합니다.',
-    '배정받은 담당자는 자신의 직무와 배정 범위를 수행하고 Main에 결과를 보고합니다.',
-    '착수·진행·최종 사용자 응답에 `### 보고 구분 · 업무명` 제목과 `**보고자:** Main · 업무 조율`을 넣습니다. 담당자는 실제 직무를 쓰고, 발급된 Ticket은 제목과 보고자 사이에 표기합니다.',
+  return context.concat(
     '배정 전 ' + JSON.stringify(path.join(checkout, 'references', 'portable-install.md')) + '의 호스트별 운영 규칙과 모델 정책을 적용합니다.',
     '배정 프롬프트 첫 줄은 `AI Office task: <base>__ao_<task_type>`입니다. 예외 이름은 `scripts/model-selection.cjs task-name`에 `--runtime=' + platform + '`을 전달해 생성합니다.',
     platform === 'claude'
       ? '새 Claude Code 배정은 `Agent`의 `subagent_type: office-<role>`에 `model`과 `effort`를 명시합니다. 표시 제목은 `description`에 전달합니다.'
       : '새 Antigravity 배정은 `invoke_subagent`의 `TypeName: office-<role>-<model>`을 사용하고 `Role`에 표시 제목을 전달합니다. 커스텀 역할의 모델은 frontmatter에서 선택합니다.',
     '현재 초기 모델 매핑은 ' + mappings + '입니다. 가능한 경우 실제 배정 결과에서 모델과 적용된 설정을 확인합니다.',
-  ].join('\n');
+  ).join('\n');
 }
 
 function respond(platform, agentsDirectory, input) {

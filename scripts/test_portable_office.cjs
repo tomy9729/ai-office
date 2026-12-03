@@ -13,12 +13,15 @@ const roles = fs.readdirSync(roleDir).filter(file => /^office-.*\.toml$/.test(fi
 const {taskName} = require('./spawn-task-selection.cjs');
 const prompt = 'AI Office task: explorer_find_file__ao_find_file_or_code\nFind the fixture.';
 const env = {...process.env};
-for (const name of ['CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS', 'CLAUDE_CODE_SUBAGENT_MODEL_FORCE', 'CLAUDE_CODE_EFFORT_LEVEL']) {
+for (const name of [
+  'CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS', 'CLAUDE_CODE_SUBAGENT_MODEL_FORCE', 'CLAUDE_CODE_EFFORT_LEVEL',
+  'T3CODE_THREAD_ID', 'T3CODE_CLI_PATH', 'T3CODE_DESKTOP_HOST_SCOPE',
+]) {
   delete env[name];
 }
 
-function run(script, args, input) {
-  const result = spawnSync(process.execPath, [script, ...args], {input, encoding: 'utf8', env});
+function run(script, args, input, extraEnv = {}) {
+  const result = spawnSync(process.execPath, [script, ...args], {input, encoding: 'utf8', env: {...env, ...extraEnv}});
   assert.ifError(result.error);
   return result;
 }
@@ -52,8 +55,8 @@ function fixture(t, platform) {
       assert.ok(written.includes(body), file);
     }
   }
-  const emit = event => {
-    const result = run(hook, [platform, agents], JSON.stringify(event));
+  const emit = (event, extraEnv) => {
+    const result = run(hook, [platform, agents], JSON.stringify(event), extraEnv);
     assert.equal(result.status, 0, result.stderr);
     return JSON.parse(result.stdout);
   };
@@ -136,6 +139,40 @@ test('Antigravity startup and registered role models share the task policy', t =
   const definition = path.join(agents, spec.TypeName + '.md');
   fs.writeFileSync(definition, fs.readFileSync(definition, 'utf8').replace('model: flash', 'model: pro'));
   assert.match(delegate(spec).reason, /must declare model: flash/);
+});
+
+test('Claude in T3 routes AI Office through delegate_task and permits unrelated native assignments', t => {
+  const {emit} = fixture(t, 'claude');
+  const t3Env = {T3CODE_THREAD_ID: 'fixture-thread'};
+  const {additionalContext} = emit({hook_event_name: 'SessionStart'}, t3Env).hookSpecificOutput;
+  assert.match(additionalContext, /SKILL\.md.*\n[\s\S]*보고자/);
+  assert.match(additionalContext, /delegate_task.*orchestrator_capabilities/s);
+  assert.match(additionalContext, /t3-model-selection\.cjs/);
+  assert.doesNotMatch(additionalContext, /`Agent`|--runtime=claude|sonnet\/medium/);
+  const delegate = (subagent_type, prompt, tool_name = 'Agent') => emit({
+    hook_event_name: 'PreToolUse', tool_name, tool_input: {subagent_type, prompt},
+  }, t3Env);
+  assert.match(delegate('office-explorer', 'Find the fixture.').hookSpecificOutput.permissionDecisionReason, /delegate_task/);
+  assert.match(delegate('Explore', prompt, 'Task').hookSpecificOutput.permissionDecisionReason, /delegate_task/);
+  assert.deepEqual(delegate('office-product-assistant', 'Unrelated call'), {});
+});
+
+test('Antigravity in T3 routes AI Office through delegate_task and permits unrelated native assignments', t => {
+  const {emit} = fixture(t, 'antigravity');
+  const t3Env = {T3CODE_THREAD_ID: 'fixture-thread'};
+  const {systemMessage} = emit({hookEventName: 'SessionStart'}, t3Env).injectSteps[0].systemMessage;
+  assert.match(systemMessage, /SKILL\.md.*\n[\s\S]*보고자/);
+  assert.match(systemMessage, /delegate_task.*orchestrator_capabilities/s);
+  assert.match(systemMessage, /t3-model-selection\.cjs/);
+  assert.doesNotMatch(systemMessage, /invoke_subagent|--runtime=antigravity|T1 flash/);
+  const delegate = (...specs) => emit({
+    hookEventName: 'PreToolUse', toolCall: {name: 'invoke_subagent', args: {Subagents: specs}},
+  }, t3Env);
+  const unrelated = {TypeName: 'office-product-assistant', Prompt: 'Unrelated call'};
+  for (const office of [{TypeName: 'office-explorer-flash'}, {TypeName: 'office-explorer'}, {TypeName: 'research', Prompt: prompt}]) {
+    assert.match(delegate(unrelated, office).reason, /delegate_task/);
+  }
+  assert.deepEqual(delegate(unrelated), {decision: 'allow'});
 });
 
 test('model policy CLI selects the portable inventory and encodes provider-specific exceptions', t => {

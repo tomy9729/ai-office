@@ -7,7 +7,7 @@
 1. 사용자가 요청한 전체 업무를 실제 배정 단위로 나눕니다. 각 단위가 수행할 작업을 정책의 `taskType`으로 분류합니다. 순수 실행·수집처럼 정해진 절차는 기존 역할·권한 규칙 안에서 결정론적 도구나 스크립트로 처리할 수 있는지 먼저 봅니다.
 2. 여러 유형을 나눠 맡기는 것이 기본입니다. 분리 비용이 더 크거나 문맥을 유지해야 하는 배정은 실제 포함되는 `taskTypes`와 `compositeReason`에 `split_overhead` 또는 `context_continuity`를 적습니다. 각 유형을 판정한 결과 중 가장 높은 계층을 사용하고 구체적인 사유를 기록합니다. 파일 수·소요 시간·역할명·프로젝트 전체 난이도는 분류의 보조 정보입니다.
 3. 사용자 지정 → 명시된 고위험 정책 → 고정 매핑 → 복합 작업 규칙 → 유사 유형 → T3 기본값 순으로 적용합니다. 정책에 이미 있는 유형을 사용하며, 미등록 유형이 실제로 유사한 경우 `similarTaskType`으로 연결합니다. 유사 유형도 없는 T3 기본값과 해당 미등록 유형을 기록합니다.
-4. `candidates` 출력에서 해당 계층에 속하는 모델과 effort를 확인합니다. 현재 세션의 도구가 두 값을 명시할 수 있고 계정에서 사용할 근거가 있는 후보 중 실제 입력·코딩·추론·도구 요구와 예상 비용을 고려해 선택합니다. 조건에 맞는 후보가 없으면 재분류·승급 근거 또는 실행 제한을 확인합니다. 지원 정보가 모자라면 다른 계층으로 조용히 배정하거나 부모 모델로 상속하지 않습니다.
+4. `candidates` 출력에서 해당 계층의 모델과 프로필에 필요한 effort를 확인합니다. 현재 세션의 도구가 요청값을 전달할 수 있고 계정에서 사용할 근거가 있는 후보 중 실제 입력·코딩·추론·도구 요구와 예상 비용을 고려해 선택합니다. 조건에 맞는 후보가 없으면 재분류·승급 근거 또는 실행 제한을 확인합니다. 지원 정보가 모자라면 다른 계층으로 조용히 배정하거나 부모 모델로 상속하지 않습니다.
 5. 위임 전 짧은 선택 사유를 기존 보고에 포함하고 배정 결과를 검증합니다. 기록 대상 업무는 Task ID, 역할, 매핑·판정 계층과 모델 요청값, 확인한 실행값·결과를 [Workspace 규격](workspace.md)에 저장합니다. 사용량은 실제 확인값이 있을 때만 기록합니다. 선택 품질은 작업 유형의 매핑 준수율과 예외 근거로 확인합니다.
 
 사용자 지정은 `userOverride`의 `tier`, `model`, `reasoning_effort`에 실제 요청된 값만 넣습니다. 모델 단독 지정은 해당 모델에서 지원되고 계층 평가가 끝난 effort 중에서 선택합니다. 지원 목록에만 있는 조합은 평가를 마친 뒤 사용할 수 있습니다. 계층도 지정했다면 둘을 충족하는 프로필을 사용합니다. 정책에 포함된 고위험 작업을 발견하면 `risk: { taskType, evidence }`에 해당 ID와 구체적인 관측 근거를 남깁니다. T5가 포함되는 이유가 단순히 보안이나 중요성이라는 표현뿐이라면 실제 작업 범위와 유형을 먼저 확인합니다.
@@ -24,7 +24,33 @@ Node.js로 설치 checkout에서 실행합니다. 예를 들어 아래 내용을
 node scripts/model-selection.cjs candidates selection.json
 ```
 
-선택한 `model`, `reasoning_effort`를 같은 JSON object에 추가하고 `node scripts/model-selection.cjs validate selection.json`으로 사전 확인합니다. T3 Code에서 Codex를 사용할 때의 `delegate_task` 배정 인자와 후속 호출 규칙은 [작업 운영](../SKILL.md#작업-운영)을 따릅니다.
+선택한 `model`, `reasoning_effort`를 같은 JSON object에 추가하고 `node scripts/model-selection.cjs validate selection.json`으로 사전 확인합니다.
+
+### T3 Code 배정
+
+T3 Code에서 Codex, Claude Code, Antigravity에 배정할 때는 호스트 지침의 `delegate_task` 경로를 사용합니다. Main은 `orchestrator_capabilities`의 전체 응답과 기존 분류 필드를 담은 요청을 Node.js 선택기에 전달합니다. 표준 입력용 JSON의 `request`에는 요청 객체(예: `{"taskType":"general_technical_documentation"}`), `capabilities`에는 실제 응답을 넣습니다.
+
+```sh
+node scripts/t3-model-selection.cjs -
+```
+
+위 명령은 표준 입력에서 JSON 하나를 읽습니다. 셸별 입력 전달 방식 대신 파일 두 개를 직접 전달할 수 있습니다. `request.json`은 요청 객체, `capabilities.json`은 전체 capability 응답입니다.
+
+```sh
+node scripts/t3-model-selection.cjs request.json capabilities.json
+```
+
+`candidates`의 순서대로 작업 권한과 데이터 범위, 승인 및 과금 조건에 맞는 후보를 확인합니다. Main은 선택한 `candidates[].target`의 `providerInstanceId`, `model`, `options`를 그대로 `delegate_task`에 전달합니다. 원본 역할 지침과 업무 조건의 전달은 [작업 운영](../SKILL.md#작업-운영)을 따릅니다. 네이티브 배정은 각 호스트의 기존 절차를 따릅니다.
+
+[T3 Code 모델 정책](../scripts/t3-model-policy.json)의 각 프로필은 제공자 종류, 모델 ID, 계층, 근거와 필요한 경우 추론 옵션을 선언합니다. 같은 계층에서 `taskTypes`에 실제 작업 유형이 있는 프로필이 우선하며, 그다음 정책 배열 순서를 따릅니다. 동일 프로필을 여러 인스턴스가 지원하면 상속된 제공자, capability 응답 순서로 정렬합니다. `request.providerInstanceId`를 지정하면 해당 인스턴스만 대상으로 삼고, `userOverride`의 명시값도 그대로 제약으로 적용합니다. 런타임에 정확한 모델과 필요한 옵션 값이 있는 조합만 사용합니다.
+
+T1은 기존 역할·권한 규칙 안에서 명령이나 스크립트로 완료할 수 있는지 먼저 확인합니다. LLM이 필요한 T1과 제한된 T2는 경량 프로필을 사용합니다. T3는 일반 구현·분석·검증에 맞는 표준 모델을 사용하며, T4와 T5는 복합 구현·설계와 고난도 추론을 맡을 상위 프로필을 사용합니다. 같은 계층에서 LLM이 필요한 범위가 명확한 파일·심볼 조사는 Gemini, 일반 코드 리뷰와 기술 문서 작성은 Claude를 우선합니다. 일반 구현은 배열 순서에 따라 Codex가 우선입니다.
+
+Antigravity 프로필은 T3 Code의 실제 `orchestrator_capabilities` 응답에서 노출된 Hydrogen, Carbon, Neon의 `thought_level`을 사용합니다. 이 응답은 모델 ID와 옵션을 요청할 수 있다는 근거입니다. 실제 위임에서 실행된 모델과 옵션은 별도로 관측합니다. [Google Antigravity 모델 문서](https://antigravity.google/docs/models)
+
+호출이 실행 전 제공자 쿼터 부족으로 명시적으로 거절됐고 부작용이 발생하기 전에 종료됐음을 확인한 경우, 처음 시도한 후보의 계층을 `request.retryTier`에 넣고 거절된 인스턴스를 `request.excludedProviderInstanceIds`에 추가한 뒤 같은 요청으로 후보를 다시 조회할 수 있습니다. 바뀐 capability 응답을 받거나 초기 선택이 모델만 지정한 경우에도 처음 시도한 계층을 유지합니다. 다른 제공자는 사용자 지정, 기존 승인·과금 조건과 데이터 범위에서 허용되는 경우에만 선택합니다. 부분 실행이나 실행 여부가 불명확한 배정은 재실행하지 않습니다. 조건을 충족하는 후보가 없으면 실행 제한을 보고합니다.
+
+Capability 응답은 요청 가능한 조합의 근거입니다. 계정의 잔여 쿼터는 제공자 쪽 오류나 실제 사용량 정보로 별도 확인합니다. Report 대상이면 실제 요청한 제공자·모델·옵션과 독립적으로 관측한 실행 정보 및 결과를 구분해 기록합니다.
 
 ### Native Codex 배정
 
