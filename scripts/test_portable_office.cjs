@@ -81,6 +81,14 @@ test('Claude installer preserves settings and startup and checks the requested m
   assert.equal(delegate({subagent_type: 'general-purpose'}).hookSpecificOutput.permissionDecision, 'deny');
   assert.deepEqual(delegate({subagent_type: 'Explore', prompt: 'Unrelated call'}), {});
   assert.deepEqual(delegate({subagent_type: 'office-product-assistant', prompt: 'Unrelated call'}), {});
+  const workspaceRoles = path.join(agents, '..', 'workspace', '.claude', 'agents');
+  fs.mkdirSync(workspaceRoles, {recursive: true});
+  fs.writeFileSync(path.join(workspaceRoles, 'office-explorer.md'), 'local override');
+  const shadowed = emit({
+    hook_event_name: 'PreToolUse', tool_name: 'Agent', cwd: path.join(workspaceRoles, '../..'),
+    tool_input: {subagent_type: 'office-explorer', model: 'sonnet', effort: 'medium', prompt},
+  });
+  assert.match(shadowed.hookSpecificOutput.permissionDecisionReason, /shadows the installed AI Office role/);
 
   const unmanaged = path.join(agents, 'office-explorer.md');
   fs.writeFileSync(unmanaged, 'user-owned');

@@ -16,7 +16,8 @@ function requestFromPrompt(prompt) {
   return require('./spawn-task-selection.cjs').selectionFromTaskName(firstLine.slice(taskPrefix.length));
 }
 
-function checkClaude(toolInput) {
+function checkClaude(input) {
+  const { tool_input: toolInput } = input;
   const { subagent_type, prompt, model, effort, name, team_name } = toolInput ?? {};
   if (!officeType(subagent_type)) {
     if (isOfficePrompt(prompt)) {
@@ -35,6 +36,7 @@ function checkClaude(toolInput) {
   const { validateSelection } = require('./model-selection.cjs');
   const { claude } = require('./portable-office-models.json');
   validateSelection(requestFromPrompt(prompt), { model, reasoning_effort: effort }, claude);
+  checkWorkspaceRole(subagent_type, input, '.claude');
 }
 
 function checkInstalledRole(agentsDirectory, type, model) {
@@ -55,14 +57,14 @@ function checkInstalledRole(agentsDirectory, type, model) {
   }
 }
 
-function checkWorkspaceRole(type, input) {
+function checkWorkspaceRole(type, input, configFolder) {
   const workspacePaths = Array.isArray(input.workspacePaths) ? input.workspacePaths : [];
   const visited = new Set();
   for (const start of [input.cwd, ...workspacePaths]) {
     if (typeof start !== 'string' || !path.isAbsolute(start)) continue;
     for (let dir = path.normalize(start); !visited.has(dir); dir = path.dirname(dir)) {
       visited.add(dir);
-      const roles = path.join(dir, '.agents', 'agents');
+      const roles = path.join(dir, configFolder, 'agents');
       if (fs.existsSync(path.join(roles, type + '.md')) || fs.existsSync(path.join(roles, type, 'agent.md'))) {
         throw new Error('Workspace agent ' + type + ' shadows the installed AI Office role.');
       }
@@ -89,7 +91,7 @@ function checkAntigravity(input, agentsDirectory) {
 
     const { validateAntigravitySelection } = require('./model-selection.cjs');
     validateAntigravitySelection(requestFromPrompt(prompt), model);
-    checkWorkspaceRole(type, input);
+    checkWorkspaceRole(type, input, '.agents');
     checkInstalledRole(agentsDirectory, type, model);
   }
 }
@@ -121,7 +123,7 @@ function respond(platform, agentsDirectory, input) {
       return { hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: sessionContext(platform) } };
     }
     if (input.hook_event_name === 'PreToolUse' && ['Agent', 'Task'].includes(input.tool_name)) {
-      checkClaude(input.tool_input);
+      checkClaude(input);
     }
     return {};
   }

@@ -30,7 +30,7 @@ node scripts/model-selection.cjs task-name selection.json explorer_find_file --r
 | T4 | opus / high | pro |
 | T5 | opus / max | pro |
 
-Claude Code의 `Agent` 호출은 `office-<role>`을 고르고 `model`과 `effort`를 명시합니다. 훅은 요청 인자를 검증합니다. 모델 별칭의 실제 버전과 런타임 설정의 우선순위는 Claude Code가 결정합니다. 실제 모델을 기록해야 할 때는 서브에이전트의 실행 기록이나 `/tasks`에서 확인합니다.
+Claude Code의 `Agent` 호출은 `office-<role>`을 고르고 `model`과 `effort`를 명시합니다. 훅은 요청 인자를 검증합니다. 모델 별칭의 실제 버전과 런타임 설정의 우선순위는 Claude Code가 결정합니다. 실제 모델을 기록해야 할 때는 서브에이전트의 실행 기록이나 `/tasks`에서 확인합니다. 훅은 표준 프로젝트 `.claude/agents/`의 동일 이름을 차단합니다. 세션의 `--agents`와 같은 추가 등록 방식에도 Office 역할 이름은 중복 사용하지 않습니다.
 
 Antigravity CLI의 `invoke_subagent`는 `office-<role>-flash` 또는 `office-<role>-pro`를 고릅니다. 훅은 등록된 역할 파일의 모델 계층과 작업 정책이 맞는지 확인합니다. 이 호출은 개별 모델 ID와 추론 수준을 받지 않으므로, 검증 대상은 역할에 설정된 `flash`/`pro` 계층입니다. 훅은 작업 경로의 표준 `.agents/agents/`에서 같은 이름을 발견하면 배정을 차단합니다. 별도 역할 검색 설정에도 Office 역할 이름은 중복 등록하지 않습니다.
 
