@@ -63,7 +63,7 @@ Codex의 custom-agent TOML은 name/description/developer_instructions와 model/m
 ## 모델 선택 검증
 
 ```powershell
-node --test scripts/test_model_selection.cjs scripts/test_spawn_model_guard.cjs scripts/test_t3_model_selection.cjs
+node --test scripts/test_model_selection.cjs scripts/test_spawn_model_guard.cjs scripts/test_t3_model_selection.cjs scripts/test_t3_delegation_guard.cjs scripts/test_t3_office_preload.cjs
 ```
 
 정책 테스트는 등록 작업과 기준 계층, 여러 유형의 배정, 예외와 근거 있는 승급, 미등록 작업, 인벤토리 변경, 적격 후보가 없는 경우를 검사한다. hook 테스트는 Codex 이벤트 형태를 stdin으로 전달하여 올바른 모델·effort가 통과하고 잘못된 조합, 상속으로 이어지는 누락과 잘못된 작업 유형 입력가 `deny`로 돌아오는지 검사한다.

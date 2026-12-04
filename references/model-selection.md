@@ -28,7 +28,17 @@ node scripts/model-selection.cjs candidates selection.json
 
 ### T3 Code 배정
 
-T3 Code에서 Codex, Claude Code, Antigravity에 배정할 때는 호스트 지침의 `delegate_task` 경로를 사용합니다. Main은 `orchestrator_capabilities`의 전체 응답과 기존 분류 필드를 담은 요청을 Node.js 선택기에 전달합니다. 표준 입력용 JSON의 `request`에는 요청 객체(예: `{"taskType":"general_technical_documentation"}`), `capabilities`에는 실제 응답을 넣습니다.
+Windows에 설치된 T3 Code 0.1.13 데스크톱과 기존 서버를 정상 종료한 뒤 AI Office 체크아웃에서 가드가 적용되는 로컬 웹 서버를 시작합니다.
+
+```powershell
+.\scripts\start-t3-office.ps1
+```
+
+실행 스크립트는 기본 설치 경로의 T3 Code (Beta)에 포함된 Electron을 Node 모드로 실행합니다. 패키지의 서버 엔트리에 `--import`로 로컬 preload를 연결하고 `127.0.0.1`에서 기존 T3 홈(`$env:USERPROFILE\.t3`)을 사용합니다. 서버가 실행되는 동안 터미널을 열어 두고 종료할 때는 `Ctrl+C`를 사용합니다. 기본 동작은 브라우저를 자동으로 엽니다. 자동 열기를 생략하려면 `-NoBrowser`를 붙이고 터미널에 표시된 주소로 접속합니다. 설치 경로가 다르면 `-AppPath`로 실행 파일을 지정합니다. 같은 설치의 T3 프로세스가 이미 실행 중이면 가드 서버 시작을 중단합니다.
+
+기본 바로가기에서 실행한 T3 데스크톱은 서버에 preload를 전달하지 않아 가드가 적용되지 않습니다. 이 실행 경로는 Windows의 로컬 웹 서버에 적용되며 T3 배포 파일 수정 없이 동작합니다. T3 버전을 올리면 패키지의 서버 경로, preload 연결, `delegate_task`의 허용·차단 동작을 다시 검증합니다.
+
+T3 Code에서 Codex, Claude Code, Antigravity에 배정할 때는 호스트의 `delegate_task`를 사용합니다. Main은 `orchestrator_capabilities`의 전체 응답과 실제 작업의 분류 요청을 Node.js 선택기에 전달합니다. 정해진 테스트 집합 실행은 `run_tests`(T1)입니다. 표준 입력용 JSON의 `request`에는 요청 객체(예: `{"taskType":"run_tests"}`), `capabilities`에는 전체 응답을 넣습니다.
 
 ```sh
 node scripts/t3-model-selection.cjs -
@@ -40,9 +50,20 @@ node scripts/t3-model-selection.cjs -
 node scripts/t3-model-selection.cjs request.json capabilities.json
 ```
 
-기본 후보 조회에서는 `request.providerInstanceId`를 생략해 작업에 적격한 모든 제공자를 평가합니다. 사용자가 특정 제공자를 지정했거나 작업에 필요한 도구가 특정 제공자에서만 동작할 때만 이 필드로 후보를 제한합니다.
+기본 후보 조회는 모든 적격 제공자를 대상으로 합니다. Main은 작업 권한·데이터 범위·승인·과금 조건을 확인하고 정렬된 `candidates`에서 우선순위가 가장 높은 적격 후보의 `target` 객체 전체를 실제 `delegate_task`의 중첩 `target` 인자로 그대로 전달합니다. `providerInstanceId`, `model`, `options`는 선택기 출력과 일치해야 합니다. 실제 `task` 문자열의 첫 줄에 다음 형식으로 한 줄짜리 JSON을 넣고, 다음 줄부터 [작업 운영](../SKILL.md#작업-운영)의 원본 역할 지침과 업무 조건을 전달합니다.
 
-`candidates`의 순서대로 작업 권한과 데이터 범위, 승인 및 과금 조건에 맞는 후보를 확인합니다. Main은 선택한 `candidates[].target`의 `providerInstanceId`, `model`, `options`를 그대로 `delegate_task`에 전달합니다. 원본 역할 지침과 업무 조건의 전달은 [작업 운영](../SKILL.md#작업-운영)을 따릅니다. 네이티브 배정은 각 호스트의 기존 절차를 따릅니다.
+```text
+AI Office delegation: {"request":{"taskType":"run_tests"}}
+```
+
+첫 줄에 `request`를 넣고 해당 예외가 있을 때만 `providerRestriction`이나 `fallback`을 최상위에 추가합니다. `request`에는 후보 조회에 사용한 분류·선택 필드와 필요한 근거 필드를 넣습니다.
+
+- 사용자가 제공자를 지정했거나 필요한 도구가 특정 제공자에서만 동작할 때 `request.providerInstanceId`와 `providerRestriction`을 함께 적습니다. `providerRestriction`에는 `kind`(`user_requested` 또는 `provider_required_tool`)와 `evidence`를, `provider_required_tool`인 경우 `tool`도 적습니다.
+- 같은 계층의 우선 후보를 건너뛰거나 쿼터 거절 후 재시도할 때 `fallback`에 선택 후보의 `tier`와 구체적인 `reason`을 적습니다.
+- 실제 사용자 모델·effort·계층 지정에는 `request.userOverride`에 지정값과 `evidence`를 적습니다.
+- `request.compositeReason`을 지정하는 모든 복합 배정은 별도 배정이 어려운 구체적인 이유를 `request.compositeEvidence`에 적습니다. 복합 사유 없이 미등록 유형을 쓰면 분류 근거를 `request.unregisteredTaskEvidence`에 적습니다. 승급에서 이전 계층이 이전 작업 유형의 고정 계층과 다르면 `request.promotion.previousTierEvidence`를 적습니다.
+
+Preload는 실제 T3 실행 경로에서 현재 capability를 읽고, 후보 정렬과 위임 인자를 검증한 뒤 호출을 전달합니다. 예외 근거는 Main이 확인해 적은 사유입니다. 가드는 근거의 입력 여부와 형식을 확인하며, Main은 사용자 지정·도구 제약·쿼터 오류 등 실제 관측과 사유가 일치하는지 확인합니다.
 
 [T3 Code 모델 정책](../scripts/t3-model-policy.json)의 각 프로필은 제공자 종류, 모델 ID, 계층, 근거와 필요한 경우 추론 옵션을 선언합니다. 같은 계층에서 `taskTypes`에 실제 작업 유형이 있는 프로필이 우선하며, 그다음 정책 배열 순서를 따릅니다. 동일 프로필을 여러 인스턴스가 지원하면 상속된 제공자, capability 응답 순서로 정렬합니다. `request.providerInstanceId`를 지정하면 해당 인스턴스만 대상으로 삼고, `userOverride`의 명시값도 그대로 제약으로 적용합니다. 런타임에 정확한 모델과 필요한 옵션 값이 있는 조합만 사용합니다.
 

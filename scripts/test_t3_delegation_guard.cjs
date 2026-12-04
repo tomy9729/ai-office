@@ -1,0 +1,171 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const test = require('node:test');
+const {validateT3Delegation, validateT3ToolInput} = require('./t3-delegation-guard.cjs');
+
+const target = (providerInstanceId, model, option, value) => ({
+  providerInstanceId, model, options: {[option]: value},
+});
+const luna = target('codex-main', 'gpt-6-luna', 'reasoningEffort', 'low');
+const haiku = target('claude-team', 'claude-haiku-5-5', 'effort', 'low');
+const hydrogen = target('gemini-main', 'gemini-4-hydrogen', 'thought_level', 'medium');
+const sol = target('codex-main', 'gpt-6.2-sol', 'reasoningEffort', 'high');
+const request = {taskType: 'run_tests'};
+
+function provider(providerInstanceId, driverKind, option, models) {
+  return {providerInstanceId, driverKind, canRunChildTask: true, canRunCrossProviderChildTask: true,
+    models: Object.entries(models).map(([id, values]) => ({id, options: [{id: option, values}]}))};
+}
+
+function capabilities() {
+  return {inheritedProviderInstanceId: 'codex-main', runtimeMode: 'full-access', providers: [
+    provider('codex-main', 'codex', 'reasoningEffort', {'gpt-6-luna': ['low', 'medium'], 'gpt-6.2-sol': ['medium', 'high']}),
+    provider('claude-team', 'claudeAgent', 'effort', {'claude-haiku-5-5': ['low', 'medium']}),
+    provider('gemini-main', 'antigravity', 'thought_level', {'gemini-4-hydrogen': ['low', 'medium', 'high']}),
+  ]};
+}
+
+const validate = (changes = {}) => validateT3Delegation({request, capabilities: capabilities(), target: luna, ...changes});
+const toolInput = (metadata, chosen = luna) => ({
+  target: chosen, task: `AI Office delegation: ${JSON.stringify(metadata)}\r\nRun the prescribed checks.`,
+});
+
+test('the runtime provider, model and exact reasoning options must match a candidate', () => {
+  assert.deepEqual(validate().target, luna);
+  for (const invalid of [
+    {...luna, providerInstanceId: undefined}, {...luna, model: 'gpt-6.2-sol'},
+    {...luna, options: undefined}, {...luna, options: {}}, {...luna, options: {reasoningEffort: 'high'}},
+    {...luna, options: {reasoningEffort: 'low', verbosity: 'low'}},
+  ]) {
+    assert.throws(() => validate({target: invalid}), /exact providerInstanceId, model and options/);
+  }
+  const caps = capabilities();
+  caps.providers[0].canRunChildTask = false;
+  assert.throws(() => validate({capabilities: caps}), /eligible T3 delegation target/);
+  assert.deepEqual(validate({capabilities: caps, target: haiku}).target, haiku);
+  assert.throws(() => validate({capabilities: {providers: []}}), /No eligible/);
+});
+
+test('task preference is honored and a lower-priority target needs same-tier fallback evidence', () => {
+  const search = {request: {taskType: 'find_symbol_usage'}};
+  assert.deepEqual(validate({...search, target: hydrogen}).target, hydrogen);
+  const codex = {...luna, options: {reasoningEffort: 'medium'}};
+  for (const fallback of [undefined, {tier: 'T1', reason: 'Workspace permission'}, {tier: 'T2', reason: '  '}]) {
+    assert.throws(() => validate({...search, target: codex, fallback}), /explicit fallback/);
+  }
+  const fallback = {tier: 'T2', reason: 'The preferred search provider lacks access to the private workspace.'};
+  assert.deepEqual(validate({...search, target: codex, fallback}).target, codex);
+  assert.throws(() => validate({...search, target: hydrogen, fallback}), /requires a skipped candidate or a retry/);
+});
+
+test('provider restrictions need a specific basis and preserve the exact requested instance', () => {
+  const restricted = {request: {...request, providerInstanceId: 'claude-team'}, target: haiku};
+  for (const providerRestriction of [undefined, {kind: 'inherited', evidence: 'Parent uses Claude'},
+    {kind: 'user_requested', evidence: '  '}, {kind: 'provider_required_tool', evidence: 'Required reader'}]) {
+    assert.throws(() => validate({...restricted, providerRestriction}), /A provider restriction requires/);
+  }
+  const user = {kind: 'user_requested', evidence: 'User specified Claude team for these tests.'};
+  const tool = {kind: 'provider_required_tool', tool: 'workspace_test_runner',
+    evidence: 'The workspace grants the test runner to the Claude team instance.'};
+  assert.deepEqual(validate({...restricted, providerRestriction: user}).target, haiku);
+  assert.deepEqual(validate({...restricted, providerRestriction: tool}).target, haiku);
+  assert.throws(() => validate({providerRestriction: user}), /A provider restriction requires/);
+  assert.throws(() => validate({...restricted, providerRestriction: user, target: luna}), /eligible T3 delegation target/);
+});
+
+test('a quota retry keeps the policy tier and needs a fallback reason', () => {
+  const retry = {request: {...request, retryTier: 'T1', excludedProviderInstanceIds: ['codex-main']}, target: haiku};
+  const fallback = {tier: 'T1', reason: 'Codex returned a quota error before the test command started.'};
+  assert.throws(() => validate(retry), /explicit fallback/);
+  assert.throws(() => validate({...retry, fallback: {...fallback, reason: '   '}}), /explicit fallback/);
+  assert.deepEqual(validate({...retry, fallback}).target, haiku);
+  const caps = capabilities();
+  caps.providers.shift();
+  assert.deepEqual(validate({...retry, fallback, capabilities: caps}).target, haiku);
+  const gemini = {...hydrogen, options: {thought_level: 'low'}};
+  assert.throws(() => validate({...retry, target: gemini}), /explicit fallback/);
+  assert.deepEqual(validate({...retry, target: gemini, fallback: {tier: 'T1',
+    reason: 'Codex rejected the call before launch and Claude cannot read the fixture.'}}).target, gemini);
+  assert.throws(() => validate({...retry, request: {...retry.request, retryTier: 'T2'}, fallback}), /No eligible/);
+});
+
+test('a model-only override requires explicit user evidence and retains same-tier priority', () => {
+  const userOverride = {model: 'gpt-6.2-sol', evidence: 'User chose Sol.'};
+  const medium = {...sol, options: {reasoningEffort: 'medium'}};
+  const override = {request: {...request, userOverride}};
+  for (const evidence of [undefined, '   ']) {
+    assert.throws(() => validate({request: {...request, userOverride: {...userOverride, evidence}}, target: medium}),
+      /requires a valid model or tier and user request evidence/);
+  }
+  assert.equal(validate({...override, target: medium}).tier, 'T3');
+  assert.equal(validate({...override, target: sol}).tier, 'T4');
+  assert.throws(() => validate({...override, target: luna}), /eligible T3 delegation target/);
+  const caps = capabilities();
+  const backup = {...sol, providerInstanceId: 'codex-backup'};
+  caps.providers.unshift({...caps.providers[0], providerInstanceId: backup.providerInstanceId});
+  assert.throws(() => validate({...override, capabilities: caps, target: backup}), /explicit fallback/);
+  assert.deepEqual(validate({...override, capabilities: caps, target: backup,
+    fallback: {tier: 'T4', reason: 'The first instance lacks access to the fixture.'}}).target, backup);
+});
+
+test('a tier-only override requires explicit user evidence', () => {
+  const userOverride = {tier: 'T4'};
+  for (const evidence of [undefined, '   ']) {
+    assert.throws(() => validate({request: {...request, userOverride: {...userOverride, evidence}}, target: sol}),
+      /requires a valid model or tier and user request evidence/);
+  }
+  assert.equal(validate({request: {...request, userOverride: {...userOverride, evidence: 'User requested T4.'}},
+    target: sol}).tier, 'T4');
+});
+
+test('registered and unregistered companions need evidence before raising the fixed classification', () => {
+  const medium = {...sol, options: {reasoningEffort: 'medium'}};
+  for (const companion of ['existing_flow_analysis', 'extra_checks']) {
+    const composite = {taskTypes: ['run_tests', companion], compositeReason: 'context_continuity'};
+    for (const compositeEvidence of [undefined, '   ']) {
+      assert.throws(() => validate({request: {...composite, compositeEvidence}, target: medium}),
+        /requires explicit compositeEvidence/);
+    }
+    assert.equal(validate({request: {...composite,
+      compositeEvidence: 'The analysis needs runtime state captured by the test process.'}, target: medium}).tier, 'T3');
+  }
+  assert.equal(validate({request: {taskTypes: ['run_tests', 'extra_checks'], similarTaskType: 'run_tests',
+    unregisteredTaskEvidence: 'The vendor check has no direct type and runs as a prescribed test command.'}}).tier, 'T1');
+});
+
+test('the unregistered default and similar-task mapping need classification evidence', () => {
+  const unregistered = {taskType: 'interpret_vendor_profile'};
+  const medium = {...sol, options: {reasoningEffort: 'medium'}};
+  assert.throws(() => validate({request: unregistered, target: medium}), /requires unregisteredTaskEvidence/);
+  const explained = {...unregistered, unregisteredTaskEvidence: 'The vendor profile exposes a new diagnostic format.'};
+  assert.equal(validate({request: explained, target: medium}).tier, 'T3');
+  const similar = {...explained, similarTaskType: 'run_tests'};
+  assert.throws(() => validate({request: {...similar, unregisteredTaskEvidence: '   '}}), /requires unregisteredTaskEvidence/);
+  assert.equal(validate({request: similar}).tier, 'T1');
+});
+
+test('promotion still needs policy evidence, including a prior tier above the fixed mapping', () => {
+  const promotion = {previousTaskType: 'run_tests', previousTier: 'T1', tier: 'T2', reason: 'result_error',
+    evidence: 'T1 reported green after executing a filtered test list.', reusedResult: false};
+  const medium = {...luna, options: {reasoningEffort: 'medium'}};
+  assert.equal(validate({request: {...request, promotion}, target: medium}).tier, 'T2');
+  assert.throws(() => validate({request: {...request, promotion: {...promotion, evidence: ''}}, target: medium}),
+    /permitted reason, evidence/);
+  const later = {...promotion, previousTier: 'T3', tier: 'T4'};
+  assert.throws(() => validate({request: {...request, promotion: later}, target: sol}), /previousTierEvidence/);
+  assert.equal(validate({request: {...request, promotion: {...later,
+    previousTierEvidence: 'The T3 attempt followed an earlier confirmed T2 result error.'}}, target: sol}).tier, 'T4');
+});
+
+test('delegate_task requires first-line metadata and uses only the supplied runtime capabilities', () => {
+  const input = toolInput({request});
+  assert.deepEqual(validateT3ToolInput(input, capabilities()).target, luna);
+  assert.throws(() => validateT3ToolInput({...input, task: `Run tests.\n${input.task}`}, capabilities()), /Start the task/);
+  assert.throws(() => validateT3ToolInput({...input, task: 'AI Office delegation: {'}, capabilities()), /Invalid.*JSON/);
+  assert.throws(() => validateT3ToolInput(toolInput([]), capabilities()), /accepts only/);
+  assert.throws(() => validateT3ToolInput(toolInput({request, capabilities: capabilities()}), {providers: []}), /accepts only/);
+  assert.throws(() => validateT3ToolInput(input, {providers: []}), /No eligible/);
+  assert.throws(() => validateT3ToolInput(toolInput({request}, {...luna, options: {}}), capabilities()), /exact providerInstanceId, model and options/);
+  assert.throws(() => validateT3ToolInput(toolInput({request}, {...luna, driverKind: 'codex'}), capabilities()), /exact providerInstanceId, model and options/);
+});
