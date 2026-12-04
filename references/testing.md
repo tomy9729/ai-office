@@ -64,10 +64,10 @@ Codex의 custom-agent TOML은 name/description/developer_instructions와 model/m
 ## 모델 선택 검증
 
 ```powershell
-node --test scripts/test_model_selection.cjs scripts/test_spawn_model_guard.cjs scripts/test_t3_model_selection.cjs scripts/test_t3_delegation_guard.cjs scripts/test_t3_office_preload.cjs
+node --test scripts/test_model_selection.cjs scripts/test_spawn_model_guard.cjs scripts/test_t3_model_selection.cjs
 ```
 
-정책 테스트는 등록 작업과 기준 계층, 여러 유형의 배정, 예외와 근거 있는 승급, 미등록 작업, 인벤토리 변경, 적격 후보가 없는 경우를 검사한다. hook 테스트는 Codex 이벤트 형태를 stdin으로 전달하여 올바른 모델·effort가 통과하고 잘못된 조합, 상속으로 이어지는 누락과 잘못된 작업 유형 입력가 `deny`로 돌아오는지 검사한다.
+정책 테스트는 등록 작업과 기준 계층, 여러 유형의 배정, 예외와 근거 있는 승급, 미등록 작업, 인벤토리 변경, 적격 후보가 없는 경우와 제외 사유·대안, 모델 단독 지정의 작업 계층 하한, `avoidModels`의 후순위 정렬과 대체 후보 사용을 검사한다. hook 테스트는 Codex 이벤트 형태를 stdin으로 전달하여 올바른 모델·effort가 통과하고 잘못된 조합, 상속으로 이어지는 누락과 잘못된 작업 유형 입력가 `deny`로 돌아오는지 검사한다.
 
 설치 뒤에는 다음 Codex 세션에서 Skill과 역할의 노출, **Settings > Hooks** 또는 `/hooks`의 신뢰 상태와 설치 checkout 경로를 확인한다. 실제 새 배정으로 고정 계층에 속하는 모델·effort와 올바른 작업 유형 입력가 허용되는지 확인한다. 다른 계층의 조합을 같은 작업 유형에 전달한 호출은 hook에서 생성 전에 거부되어야 한다. 허용은 실제 실행 모델·effort 또는 토큰 사용량을 관측했다는 증거가 아니다. 실제 확인 가능한 값과 후속 배정 재검증 결과를 별도로 기록한다. 실행할 수 없었던 실제 동작은 미검증으로 표시한다.
 

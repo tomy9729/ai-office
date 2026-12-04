@@ -5,7 +5,8 @@ const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
 const policy = require('../references/model-policy.json');
-const {loadInventory, resolveSelection, validateSelection} = require('./model-selection.cjs');
+const {loadInventory, resolveSelection, validateSelection, validateAntigravitySelection} = require('./model-selection.cjs');
+const {claude, antigravity} = require('./portable-office-models.json');
 
 const inventory = loadInventory();
 const resolve = request => resolveSelection(request, inventory);
@@ -104,10 +105,12 @@ test('an explicit user override takes precedence over high-risk and fixed mappin
   const modelOverride = {model: 'gpt-6-luna', evidence: 'User explicitly named Luna'};
   const preview = resolve({taskType, risk, userOverride: modelOverride});
   assert.equal(preview.selectedTier, null);
-  assert.deepEqual(preview.candidates.map(candidate => candidate.tier), ['T1', 'T2']);
-  const explicitModel = validateSelection({taskType, risk, userOverride: modelOverride}, pair('gpt-6-luna', 'low'));
-  assert.equal(explicitModel.decision, 'user_override');
-  assert.equal(explicitModel.selectedTier, 'T1');
+  assert.deepEqual(preview.candidates, []);
+  assert.ok(preview.exclusions.some(item => item.reason === 'tier_too_low'));
+  assert.throws(() => validateSelection({taskType, risk, userOverride: modelOverride}, pair('gpt-6-luna', 'low')),
+    /No supported assessed profile/);
+  const exact = {...modelOverride, reasoning_effort: 'low'};
+  assert.equal(validateSelection({taskType, risk, userOverride: exact}, pair('gpt-6-luna', 'low')).selectedTier, 'T1');
   assert.throws(() => resolve({taskType, userOverride: {tier: 'T2'}}), /user request evidence/);
   assert.throws(() => validateSelection(
     {taskType, userOverride: {...modelOverride, tier: 'T4'}}, pair('gpt-6-luna', 'medium')
@@ -116,6 +119,44 @@ test('an explicit user override takes precedence over high-risk and fixed mappin
     {taskType, userOverride: {...modelOverride, model: 'gpt-6.2-sol', reasoning_effort: 'ultra'}},
     pair('gpt-6.2-sol', 'ultra')
   ), /No supported assessed profile/);
+});
+
+test('a model-only override keeps every executable profile at the lowest qualifying tier', () => {
+  const request = (taskType, model) => ({taskType, userOverride: {model, evidence: 'User named the model'}});
+  const sol = resolve(request('general_function', 'gpt-6.2-sol'));
+  assert.equal(sol.selectedTier, 'T3');
+  assert.deepEqual(sol.candidates.map(item => item.reasoning_effort).sort(), ['low', 'medium']);
+  assert.deepEqual(resolve(request('system_architecture_design', 'gpt-6.2-sol')).candidates, []);
+
+  const opus = resolveSelection(request('git_status', 'opus'), claude);
+  assert.equal(opus.selectedTier, 'T4');
+  assert.deepEqual(opus.candidates.map(item => item.reasoning_effort), ['high']);
+  for (const [taskType, tier] of [['fix_import', 'T3'], ['system_architecture_design', 'T5']]) {
+    const selection = request(taskType, 'pro');
+    assert.deepEqual(resolveSelection(selection, antigravity).candidates.map(item => item.tier), [tier]);
+    assert.equal(validateAntigravitySelection(selection, 'pro').selectedTier, tier);
+  }
+  assert.throws(() => validateAntigravitySelection(request('general_function', 'flash'), 'flash'), /ineligible/);
+});
+
+test('native exclusions explain missing policy, insufficient tier and missing runtime effort', () => {
+  const runtime = structuredClone(claude);
+  runtime.runtime.supported.opus = ['max'];
+  for (const [taskType, model, effort, reason] of [
+    ['deep_important_code_review', 'unknown', undefined, 'not_in_policy'],
+    ['git_status', 'opus', 'low', 'not_in_policy'],
+    ['system_architecture_design', 'sonnet', undefined, 'tier_too_low'],
+    ['git_status', 'opus', 'high', 'runtime_unsupported'],
+  ]) {
+    const userOverride = {model, reasoning_effort: effort, evidence: 'User requested this profile'};
+    const result = resolveSelection({taskType, userOverride}, runtime);
+    assert.deepEqual(result.candidates, []);
+    assert.ok(result.exclusions.some(item => item.reason === reason), reason);
+    const expected = resolveSelection({taskType}, runtime).candidates.map(({tier, model, reasoning_effort}) =>
+      ({tier, model, reasoning_effort}));
+    if (model === 'opus') expected.push({tier: 'T5', ...pair('opus', 'max')});
+    assert.deepEqual(result.alternatives, expected);
+  }
 });
 
 test('one model can cover adjacent tiers, and missing candidates never silently change tier', () => {
@@ -179,6 +220,21 @@ test('a retry promotion needs objective evidence and a permitted reason', () => 
   }});
   assert.equal(next.decision, 'reclassification');
   assert.equal(next.selectedTier, 'T5');
+});
+
+test('a model-only override uses the promotion as a minimum even when its exact tier is unavailable', () => {
+  const runtime = structuredClone(claude);
+  runtime.runtime.supported.opus = ['max'];
+  const taskType = 'general_bug_fix';
+  const promotion = {previousTaskType: taskType, previousTier: 'T3', tier: 'T4', reason: 'result_error',
+    evidence: 'Previous result mishandled empty input', reusedResult: false};
+  const request = {taskType, promotion, userOverride: {model: 'opus', evidence: 'User named Opus'}};
+  const result = resolveSelection(request, runtime);
+  assert.equal(result.selectedTier, 'T5');
+  assert.deepEqual(result.candidates.map(item => item.reasoning_effort), ['max']);
+  const lower = {...request, userOverride: {model: 'sonnet', evidence: 'User named Sonnet'}};
+  assert.deepEqual(resolveSelection(lower, runtime).candidates, []);
+  assert.throws(() => validateSelection(lower, pair('sonnet', 'high'), runtime), /No supported assessed profile/);
 });
 
 test('a normal delegation requires the exact assessed model and runtime effort pair', () => {

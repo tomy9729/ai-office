@@ -35,17 +35,18 @@ function assessedProfiles(inventory) {
     'Invalid effort list for model ' + model);
   }
   const assessed = new Set();
-  return inventory.assessment.profiles.filter(profile => {
+  return inventory.assessment.profiles.map(profile => {
     requireValue(nonEmpty(profile?.model) && nonEmpty(profile.reasoning_effort) &&
       rank(profile.tier) >= 0 && nonEmpty(profile.rationale), 'Invalid assessed profile');
     const pairKey = JSON.stringify([profile.model, profile.reasoning_effort]);
     requireValue(!assessed.has(pairKey), 'A model and effort pair has more than one assessment');
     assessed.add(pairKey);
-    return supported.get(profile.model)?.includes(profile.reasoning_effort);
+    return supported.get(profile.model)?.includes(profile.reasoning_effort)
+      ? profile : {...profile, exclusionReason: 'runtime_unsupported'};
   });
 }
 
-function resolveSelection(request, inventory = loadInventory()) {
+function classifySelection(request) {
   requireValue(object(request), 'Selection must be an object');
   requireValue((request.taskType != null) !== (request.taskTypes != null),
     'Provide exactly one of taskType and taskTypes');
@@ -120,23 +121,70 @@ function resolveSelection(request, inventory = loadInventory()) {
     selectedTier = promotion.tier;
   }
 
-  const explicitModel = userOverride?.model != null;
-  const modelOnlyOverride = explicitModel && userOverride.tier == null && promotion == null;
-  const candidates = assessedProfiles(inventory).filter(profile => (
-    (modelOnlyOverride || profile.tier === selectedTier) &&
-    (!explicitModel || profile.model === userOverride.model) &&
-    (userOverride?.reasoning_effort == null || profile.reasoning_effort === userOverride.reasoning_effort)
-  ));
-  if (modelOnlyOverride) {
-    const candidateTiers = new Set(candidates.map(profile => profile.tier));
-    selectedTier = candidateTiers.size === 1 ? candidates[0].tier : null;
-  }
   return {
     taskType, taskTypes, baseTier, selectedTier, decision,
     unregisteredTask, unregisteredTasks, similarTaskType: similarTaskType ?? null,
     compositeReason: compositeReason ?? null, risk: risk ?? null, promotion: promotion ?? null,
-    userOverride: userOverride ?? null, candidates,
+    userOverride: userOverride ?? null,
   };
+}
+
+function resolveProfiles(selection, profiles, retryTier) {
+  const {userOverride, promotion, selectedTier: effectiveTier} = selection;
+  const {model, reasoning_effort, tier: explicitTier} = userOverride ?? {};
+  const modelOnly = model != null && reasoning_effort == null && explicitTier == null;
+  const exactPair = model != null && reasoning_effort != null && explicitTier == null && promotion == null;
+  const exactTier = retryTier ?? effectiveTier;
+  const matchingProfiles = profiles.filter(profile => (
+    (model == null || profile.model === model) &&
+    (reasoning_effort == null || profile.reasoning_effort === reasoning_effort)
+  ));
+  const tierExclusion = profile => {
+    if (modelOnly && rank(profile.tier) < rank(effectiveTier)) return 'tier_too_low';
+    if ((retryTier != null && profile.tier !== retryTier) ||
+      (!modelOnly && !exactPair && profile.tier !== effectiveTier)) return 'tier_mismatch';
+  };
+  const usable = matchingProfiles.filter(profile => !profile.exclusionReason && !tierExclusion(profile));
+  let selectedTier = effectiveTier;
+  let candidates = usable;
+  if (modelOnly) {
+    selectedTier = tierOrder.find(tier => usable.some(profile => profile.tier === tier)) ?? null;
+    candidates = usable.filter(profile => profile.tier === selectedTier);
+  } else if (exactPair) {
+    const candidateTiers = new Set(usable.map(profile => profile.tier));
+    selectedTier = candidateTiers.size === 1 ? usable[0].tier : null;
+  }
+  if (candidates.length) return {...selection, selectedTier, candidates};
+
+  const describe = ({model, tier, reasoning_effort, providerInstanceId}) => ({
+    model, tier, reasoning_effort, ...(providerInstanceId === undefined ? {} : {providerInstanceId}),
+  });
+  const excludedProfiles = model != null || reasoning_effort != null
+    ? matchingProfiles : matchingProfiles.filter(profile => profile.tier === exactTier);
+  const exclusions = excludedProfiles.map(profile => ({
+    ...describe(profile), reason: tierExclusion(profile) ?? profile.exclusionReason,
+  }));
+  if (!exclusions.length) {
+    exclusions.push({
+      ...(model == null ? {} : {model}),
+      ...(reasoning_effort == null ? {} : {reasoning_effort}),
+      tier: exactTier, reason: 'not_in_policy',
+    });
+  }
+
+  const available = profiles.filter(profile => !profile.exclusionReason && !tierExclusion(profile));
+  const sameModelTier = model != null && explicitTier == null && promotion == null && retryTier == null
+    ? tierOrder.slice(rank(effectiveTier)).find(tier => available.some(profile => profile.model === model && profile.tier === tier))
+    : undefined;
+  const alternatives = available.filter(profile => profile.tier === exactTier || (
+    profile.model === model && profile.tier === sameModelTier
+  )).map(describe);
+  return {...selection, selectedTier: selectedTier ?? retryTier ?? (promotion != null ? effectiveTier : null),
+    candidates, exclusions, alternatives};
+}
+
+function resolveSelection(request, inventory = loadInventory()) {
+  return resolveProfiles(classifySelection(request), assessedProfiles(inventory));
 }
 
 function validateSelection(request, pair, inventory) {
@@ -198,4 +246,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = {loadInventory, resolveSelection, validateSelection, validateAntigravitySelection};
+module.exports = {loadInventory, classifySelection, resolveProfiles, resolveSelection, validateSelection, validateAntigravitySelection};

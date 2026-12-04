@@ -1,18 +1,10 @@
 const fs = require('node:fs');
-const {resolveSelection} = require('./model-selection.cjs');
+const {classifySelection, resolveProfiles} = require('./model-selection.cjs');
 const {tiers} = require('../references/model-policy.json');
 
 const NO_REASONING = '__t3_no_reasoning_option__';
 const nonEmpty = value => typeof value === 'string' && value.trim().length > 0;
 const driverKinds = ['codex', 'claudeAgent', 'antigravity'];
-
-function inventory(profiles, supported = new Map()) {
-  return {
-    schemaVersion: 1,
-    runtime: {source: 'T3 delegate_task capabilities', supported: Object.fromEntries(supported)},
-    assessment: {source: 'T3 AI Office policy', profiles},
-  };
-}
 
 function supportsProfile(models, profile) {
   const model = models.find(item => item?.id === profile.model);
@@ -25,14 +17,18 @@ function supportsProfile(models, profile) {
 }
 
 function resolveT3Selection(request, capabilities, policy = require('./t3-model-policy.json')) {
-  const {candidates: _, ...selection} = resolveSelection(request, inventory([]));
-  const {providerInstanceId, excludedProviderInstanceIds = [], retryTier, userOverride} = request;
+  const selection = classifySelection(request);
+  const {providerInstanceId, excludedProviderInstanceIds = [], retryTier, avoidModels = []} = request;
   if (providerInstanceId !== undefined && !nonEmpty(providerInstanceId)) {
     throw new Error('providerInstanceId must be a non-empty provider instance ID');
   }
   if (!Array.isArray(excludedProviderInstanceIds) || !excludedProviderInstanceIds.every(nonEmpty)) {
     throw new Error('excludedProviderInstanceIds must be an array of provider instance IDs');
   }
+  if (!Array.isArray(avoidModels) || !avoidModels.every(nonEmpty)) {
+    throw new Error('avoidModels must be an array of model IDs');
+  }
+  const avoided = new Set(avoidModels);
   const excluded = new Set(excludedProviderInstanceIds);
   if (excluded.size ? !nonEmpty(retryTier) || !Object.hasOwn(tiers, retryTier) : retryTier !== undefined) {
     throw new Error('Retry selection requires both excludedProviderInstanceIds and a retryTier from T1 to T5');
@@ -40,14 +36,22 @@ function resolveT3Selection(request, capabilities, policy = require('./t3-model-
   if (!Array.isArray(capabilities?.providers)) throw new Error('Invalid T3 provider capabilities');
   if (!Array.isArray(policy?.profiles)) throw new Error('Invalid T3 model policy');
 
+  const assessed = new Set();
   const profiles = policy.profiles.map((profile, priority) => {
-    const {driverKind, reasoning, taskTypes} = profile ?? {};
-    if (!driverKinds.includes(driverKind) ||
+    const {driverKind, model, tier, rationale, reasoning, taskTypes} = profile ?? {};
+    if (!driverKinds.includes(driverKind) || !nonEmpty(model) || !nonEmpty(tier) || !Object.hasOwn(tiers, tier) ||
+      !nonEmpty(rationale) ||
       (reasoning != null && (!nonEmpty(reasoning.id) || !nonEmpty(reasoning.value) || reasoning.value === NO_REASONING)) ||
       (taskTypes !== undefined && (!Array.isArray(taskTypes) || !taskTypes.every(nonEmpty)))) {
       throw new Error('Invalid T3 policy profile');
     }
-    return {...profile, priority, reasoning_effort: reasoning?.value ?? NO_REASONING};
+    const reasoning_effort = reasoning?.value ?? null;
+    const key = JSON.stringify([driverKind, model, reasoning_effort]);
+    if (assessed.has(key)) throw new Error('A model and effort pair has more than one assessment for a driver');
+    assessed.add(key);
+    const preferred = taskTypes != null && (selection.taskTypes.some(task => taskTypes.includes(task)) ||
+      taskTypes.includes(selection.similarTaskType));
+    return {...profile, priority, reasoning_effort, preferred};
   });
 
   const {inheritedProviderInstanceId, runtimeMode} = capabilities;
@@ -55,48 +59,39 @@ function resolveT3Selection(request, capabilities, policy = require('./t3-model-
   const providerIds = providers.map(provider => provider.providerInstanceId);
   if (new Set(providerIds).size !== providerIds.length) throw new Error('Duplicate T3 provider instance ID');
 
-  const candidates = [];
+  const providerProfiles = [];
+  const advertisedDrivers = new Set();
   for (const provider of providers) {
     const instanceId = provider.providerInstanceId;
     const inherited = instanceId === inheritedProviderInstanceId;
-    if ((providerInstanceId !== undefined && instanceId !== providerInstanceId) ||
-      provider.canRunChildTask !== true || (!inherited && provider.canRunCrossProviderChildTask !== true) ||
-      (runtimeMode != null && provider.runtimeModes != null &&
-        (!Array.isArray(provider.runtimeModes) || !provider.runtimeModes.includes(runtimeMode))) ||
-      !Array.isArray(provider.models)) continue;
-
-    const assessed = profiles.filter(profile => profile.driverKind === provider.driverKind);
-    const supported = new Map();
-    for (const profile of assessed) {
-      if ((!profile.reasoning && userOverride?.reasoning_effort != null) ||
-        !supportsProfile(provider.models, profile)) continue;
-      const efforts = supported.get(profile.model) ?? [];
-      efforts.push(profile.reasoning_effort);
-      supported.set(profile.model, efforts);
-    }
-
-    const eligible = resolveSelection(request, inventory(assessed, supported)).candidates;
-    for (const profile of eligible) {
-      const {tier, model, rationale, reasoning, priority, taskTypes = []} = profile;
-      const preferred = selection.taskTypes.some(task => taskTypes.includes(task)) ||
-        taskTypes.includes(selection.similarTaskType);
-      const options = reasoning ? {[reasoning.id]: reasoning.value} : {};
-      candidates.push({tier, target: {providerInstanceId: instanceId, model, options},
-        rationale, preferred, priority, inherited});
+    const executable = (providerInstanceId === undefined || instanceId === providerInstanceId) &&
+      !excluded.has(instanceId) && provider.canRunChildTask === true &&
+      (inherited || provider.canRunCrossProviderChildTask === true) &&
+      (runtimeMode == null || provider.runtimeModes == null ||
+        (Array.isArray(provider.runtimeModes) && provider.runtimeModes.includes(runtimeMode))) &&
+      Array.isArray(provider.models);
+    advertisedDrivers.add(provider.driverKind);
+    for (const profile of profiles) {
+      if (profile.driverKind !== provider.driverKind) continue;
+      const exclusionReason = !executable ? 'provider_unavailable'
+        : !supportsProfile(provider.models, profile) ? 'runtime_unsupported' : undefined;
+      providerProfiles.push({...profile, providerInstanceId: instanceId, inherited, exclusionReason});
     }
   }
+  for (const profile of profiles) {
+    if (advertisedDrivers.has(profile.driverKind)) continue;
+    providerProfiles.push({...profile, exclusionReason: 'provider_unavailable'});
+  }
 
-  candidates.sort((left, right) => right.preferred - left.preferred ||
+  const {candidates, ...result} = resolveProfiles(selection, providerProfiles, retryTier);
+  candidates.sort((left, right) => avoided.has(left.model) - avoided.has(right.model) ||
+    right.preferred - left.preferred ||
     left.priority - right.priority || right.inherited - left.inherited);
-  const eligible = candidates.filter(candidate => (
-    !excluded.has(candidate.target.providerInstanceId) &&
-    (retryTier === undefined || candidate.tier === retryTier)
-  ));
-  const eligibleTiers = new Set(eligible.map(candidate => candidate.tier));
   return {
-    ...selection,
-    selectedTier: selection.selectedTier ?? (eligibleTiers.size === 1 ? eligible[0].tier : null),
-    candidates: eligible.map(({tier, target, rationale}) => ({tier, target, rationale})),
+    ...result,
+    candidates: candidates.map(({tier, providerInstanceId, model, reasoning, rationale}) => ({
+      tier, target: {providerInstanceId, model, options: reasoning ? {[reasoning.id]: reasoning.value} : {}}, rationale,
+    })),
   };
 }
 

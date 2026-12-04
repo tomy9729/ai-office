@@ -185,6 +185,84 @@ test('explicit model, effort, and tier keep shared override precedence', () => {
   })), []);
 });
 
+test('model-only overrides retain the minimum executable grade and exact overrides may lower it', () => {
+  const evidence = 'User chose the model';
+  const sol = 'gpt-6.2-sol';
+  const opus = 'claude-opus-5-5';
+  for (const [taskType, userOverride, expected] of [
+    ['system_architecture_design', {model: sol}, []],
+    ['git_status', {model: opus}, [target('claude-team', opus, {effort: 'high'})]],
+    ['general_function', {model: sol}, [target('codex-main', sol, {reasoningEffort: 'medium'})]],
+    ['system_architecture_design', {model: sol, tier: 'T3'}, [target('codex-main', sol, {reasoningEffort: 'medium'})]],
+    ['system_architecture_design', {model: sol, reasoning_effort: 'high'}, [target('codex-main', sol, {reasoningEffort: 'high'})]],
+  ]) {
+    assert.deepEqual(targets(resolve({taskType, userOverride: {...userOverride, evidence}})), expected);
+  }
+});
+
+test('minimum tier is chosen across all executable provider instances after hard filters', () => {
+  const caps = capabilities();
+  const model = 'gpt-6.2-sol';
+  const request = {taskType: 'general_function', userOverride: {model, evidence: 'User named Sol'}};
+  caps.providers[0].models = [codexModel(model, 'high')];
+  const backup = provider('codex-backup', 'codex', [codexModel(model, 'medium')]);
+  caps.providers.push(backup);
+  assert.deepEqual(targets(resolve(request, caps)), [target('codex-backup', model, {reasoningEffort: 'medium'})]);
+  backup.canRunCrossProviderChildTask = false;
+  assert.deepEqual(targets(resolve(request, caps)), [target('codex-main', model, {reasoningEffort: 'high'})]);
+  backup.canRunCrossProviderChildTask = true;
+  caps.providers[0].models = [codexModel(model, 'medium', 'high')];
+  const retry = {...request, retryTier: 'T4', excludedProviderInstanceIds: ['codex-backup']};
+  assert.deepEqual(targets(resolve(retry, caps)), [target('codex-main', model, {reasoningEffort: 'high'})]);
+});
+
+test('avoiding a model changes its rank and preserves it as a fallback', () => {
+  const request = {taskType: 'deep_important_code_review'};
+  const sol = target('codex-main', 'gpt-6.2-sol', {reasoningEffort: 'high'});
+  const opus = target('claude-team', 'claude-opus-5-5', {effort: 'high'});
+  const normal = targets(resolve(request));
+  assert.deepEqual(normal[0], sol);
+  const avoid = {...request, avoidModels: [sol.model]};
+  const ordered = targets(resolve(avoid));
+  assert.deepEqual(ordered[0], opus);
+  assert.deepEqual(ordered, [...normal.filter(item => item.model !== sol.model), sol]);
+  assert.deepEqual(targets(resolve({...avoid, providerInstanceId: 'codex-main'})), [sol]);
+});
+
+test('empty T3 selections distinguish policy, provider, runtime and tier exclusions', () => {
+  const caps = capabilities();
+  const taskType = 'system_architecture_design';
+  const evidence = 'User requested the exact profile';
+  const check = (request, reason) => {
+    const result = resolve(request, caps);
+    assert.deepEqual(result.candidates, []);
+    assert.ok(result.exclusions.some(item => item.reason === reason), reason);
+    const executable = resolve({taskType: request.taskType, providerInstanceId: request.providerInstanceId}, caps).candidates;
+    for (const alternative of result.alternatives) {
+      assert.ok(executable.some(({tier, target}) => alternative.tier === tier && alternative.model === target.model &&
+        alternative.providerInstanceId === target.providerInstanceId &&
+        alternative.reasoning_effort === Object.values(target.options)[0]), JSON.stringify(alternative));
+    }
+    if (executable.length) assert.ok(result.alternatives.length);
+  };
+  check({taskType, userOverride: {model: 'claude-fable-5-2', evidence}}, 'not_in_policy');
+  const opus = {model: 'claude-opus-5-5', reasoning_effort: 'xhigh', evidence};
+  check({taskType, userOverride: opus}, 'not_in_policy');
+  const status = resolve({taskType: 'git_status', userOverride: opus}, caps);
+  assert.deepEqual(status.candidates, []);
+  assert.ok(status.exclusions.some(item => item.reason === 'not_in_policy'));
+  assert.deepEqual(status.alternatives.filter(item => item.model === opus.model), [
+    {model: opus.model, tier: 'T4', reasoning_effort: 'high', providerInstanceId: 'claude-team'},
+  ]);
+  check({taskType, userOverride: {model: 'gpt-6.2-sol', evidence}}, 'tier_too_low');
+  const request = {taskType, providerInstanceId: 'claude-team', userOverride: {model: 'claude-opus-5-5', evidence}};
+  caps.providers[1].canRunChildTask = false;
+  check(request, 'provider_unavailable');
+  caps.providers[1].canRunChildTask = true;
+  caps.providers[1].models = [claudeModel('claude-opus-5-5', 'high')];
+  check(request, 'runtime_unsupported');
+});
+
 test('quota exclusions keep the attempted tier and respect an explicit provider or model', () => {
   const taskType = 'related_multi_file_change';
   const request = {taskType, excludedProviderInstanceIds: ['codex-main'], retryTier: 'T4'};

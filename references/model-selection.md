@@ -10,7 +10,7 @@
 4. `candidates` 출력에서 해당 계층의 모델과 프로필에 필요한 effort를 확인합니다. 현재 세션의 도구가 요청값을 전달할 수 있고 계정에서 사용할 근거가 있는 후보 중 실제 입력·코딩·추론·도구 요구와 예상 비용을 고려해 선택합니다. 조건에 맞는 후보가 없으면 재분류·승급 근거 또는 실행 제한을 확인합니다. 지원 정보가 모자라면 다른 계층으로 조용히 배정하거나 부모 모델로 상속하지 않습니다.
 5. 위임 전 짧은 선택 사유를 기존 보고에 포함하고 배정 결과를 검증합니다. 기록 대상 업무는 Task ID, 역할, 매핑·판정 계층과 모델 요청값, 확인한 실행값·결과를 [Workspace 규격](workspace.md)에 저장합니다. 사용량은 실제 확인값이 있을 때만 기록합니다. 선택 품질은 작업 유형의 매핑 준수율과 예외 근거로 확인합니다.
 
-사용자 지정은 `userOverride`의 `tier`, `model`, `reasoning_effort`에 실제 요청된 값만 넣습니다. 모델 단독 지정은 해당 모델에서 지원되고 계층 평가가 끝난 effort 중에서 선택합니다. 지원 목록에만 있는 조합은 평가를 마친 뒤 사용할 수 있습니다. 계층도 지정했다면 둘을 충족하는 프로필을 사용합니다. 정책에 포함된 고위험 작업을 발견하면 `risk: { taskType, evidence }`에 해당 ID와 구체적인 관측 근거를 남깁니다. T5가 포함되는 이유가 단순히 보안이나 중요성이라는 표현뿐이라면 실제 작업 범위와 유형을 먼저 확인합니다.
+사용자 지정은 `userOverride`의 `tier`, `model`, `reasoning_effort`에 실제 요청된 값만 넣습니다. 모델 단독 지정은 유효 작업 계층 이상에서 해당 모델이 지원하는 가장 낮은 계층을 선택하며, 그 계층에 매핑된 effort가 여러 개면 모두 후보가 될 수 있습니다. 명시적으로 `tier` 또는 `reasoning_effort`를 지정한 경우에는 작업 계층보다 낮은 조합도 요청할 수 있습니다. 지원 목록에만 있는 조합은 평가를 마친 뒤 사용할 수 있습니다. 계층도 지정했다면 둘을 충족하는 프로필을 사용합니다. 정책에 포함된 고위험 작업을 발견하면 `risk: { taskType, evidence }`에 해당 ID와 구체적인 관측 근거를 남깁니다. T5가 포함되는 이유가 단순히 보안이나 중요성이라는 표현뿐이라면 실제 작업 범위와 유형을 먼저 확인합니다.
 
 ## 후보 조회와 spawn 검증
 
@@ -24,21 +24,13 @@ Node.js로 설치 checkout에서 실행합니다. 예를 들어 아래 내용을
 node scripts/model-selection.cjs candidates selection.json
 ```
 
+후보가 없으면 `exclusions`의 `not_in_policy`(정책에 없음), `runtime_unsupported`(런타임 미지원), `tier_too_low`(모델 단독 지정의 기준 계층 미달), `provider_unavailable`(사용 가능한 제공자 없음)를 확인합니다. 정확한 계층을 요구하는 요청은 `tier_mismatch`도 확인합니다. 모델만 지정한 경우 승급 계층은 하한으로 적용되며 재시도는 이전 시도의 계층으로 고정됩니다. 제외 항목에는 해당되는 `model`, `tier`, `reasoning_effort`, `providerInstanceId`가 함께 표시됩니다. `alternatives`에는 유효 작업 계층 또는 명시·승급·재시도 계층에서 사용할 수 있는 정책 프로필의 모델·effort·계층이 표시됩니다. T3 Code 프로필에 effort가 없으면 진단에는 `null`로 표시됩니다. 요청한 effort가 지원되지 않고 계층이 고정되지 않았다면, 원래 요청한 모델도 기준 계층 이상에서 사용할 수 있는 가장 낮은 계층의 대안으로 제시될 수 있습니다.
+
 선택한 `model`, `reasoning_effort`를 같은 JSON object에 추가하고 `node scripts/model-selection.cjs validate selection.json`으로 사전 확인합니다.
 
 ### T3 Code 배정
 
-Windows에 설치된 T3 Code 0.1.13 데스크톱과 기존 서버를 정상 종료한 뒤 AI Office 체크아웃에서 가드가 적용되는 로컬 웹 서버를 시작합니다.
-
-```powershell
-.\scripts\start-t3-office.ps1
-```
-
-실행 스크립트는 기본 설치 경로의 T3 Code (Beta)에 포함된 Electron을 Node 모드로 실행합니다. 패키지의 서버 엔트리에 `--import`로 로컬 preload를 연결하고 `127.0.0.1`에서 기존 T3 홈(`$env:USERPROFILE\.t3`)을 사용합니다. 서버가 실행되는 동안 터미널을 열어 두고 종료할 때는 `Ctrl+C`를 사용합니다. 기본 동작은 브라우저를 자동으로 엽니다. 자동 열기를 생략하려면 `-NoBrowser`를 붙이고 터미널에 표시된 주소로 접속합니다. 설치 경로가 다르면 `-AppPath`로 실행 파일을 지정합니다. 같은 설치의 T3 프로세스가 이미 실행 중이면 가드 서버 시작을 중단합니다.
-
-기본 바로가기에서 실행한 T3 데스크톱은 서버에 preload를 전달하지 않아 가드가 적용되지 않습니다. 이 실행 경로는 Windows의 로컬 웹 서버에 적용되며 T3 배포 파일 수정 없이 동작합니다. T3 버전을 올리면 패키지의 서버 경로, preload 연결, `delegate_task`의 허용·차단 동작을 다시 검증합니다.
-
-실행 중인 가드 서버는 로드한 정책을 캐시합니다. 정책 변경을 반영하려면 후보를 조회하는 설치 체크아웃에서 가드 서버를 다시 시작합니다.
+리뷰 배정에서는 알고 있는 구현 모델 ID를 항상 선택 요청의 `avoidModels` 배열에 전달합니다. `avoidModels`는 선택 사항이며, 목록에 없는 모든 후보 뒤로 해당 모델을 정렬합니다. 제외하지 않으므로 다른 후보가 없으면 사용할 수 있습니다. 같은 계층 안의 기존 작업 유형·정책 순서는 이 정렬 뒤에 적용합니다.
 
 T3 Code에서 Codex, Claude Code, Antigravity에 배정할 때는 호스트의 `delegate_task`를 사용합니다. Main은 `orchestrator_capabilities`의 전체 응답과 실제 작업의 분류 요청을 Node.js 선택기에 전달합니다. 정해진 테스트 집합 실행은 `run_tests`(T1)입니다. 표준 입력용 JSON의 `request`에는 요청 객체(예: `{"taskType":"run_tests"}`), `capabilities`에는 전체 응답을 넣습니다.
 
@@ -52,20 +44,9 @@ node scripts/t3-model-selection.cjs -
 node scripts/t3-model-selection.cjs request.json capabilities.json
 ```
 
-기본 후보 조회는 모든 적격 제공자를 대상으로 합니다. Main은 작업 권한·데이터 범위·승인·과금 조건을 확인하고 정렬된 `candidates`에서 우선순위가 가장 높은 적격 후보의 `target` 객체 전체를 실제 `delegate_task`의 중첩 `target` 인자로 그대로 전달합니다. `providerInstanceId`, `model`, `options`는 선택기 출력과 일치해야 합니다. 실제 `task` 문자열의 첫 줄에 다음 형식으로 한 줄짜리 JSON을 넣고, 다음 줄부터 [작업 운영](../SKILL.md#작업-운영)의 원본 역할 지침과 업무 조건을 전달합니다.
+기본 후보 조회는 모든 적격 제공자를 대상으로 합니다. Main은 작업 권한·데이터 범위·승인·과금 조건을 확인하고 정렬된 `candidates`의 1순위 모델에게 맡깁니다. 다른 모델을 고르면 보고에 이유를 적습니다. 선택한 후보의 `target` 객체 전체를 실제 `delegate_task`의 중첩 `target` 인자로 그대로 전달하며 `providerInstanceId`, `model`, `options`는 선택기 출력과 일치해야 합니다. 실제 `task`에는 [작업 운영](../SKILL.md#작업-운영)의 원본 역할 지침과 업무 조건을 전달합니다.
 
-```text
-AI Office delegation: {"request":{"taskType":"run_tests"}}
-```
-
-첫 줄에 `request`를 넣고 해당 예외가 있을 때만 `providerRestriction`이나 `fallback`을 최상위에 추가합니다. `request`에는 후보 조회에 사용한 분류·선택 필드와 필요한 근거 필드를 넣습니다.
-
-- 사용자가 제공자를 지정했거나 필요한 도구가 특정 제공자에서만 동작할 때 `request.providerInstanceId`와 `providerRestriction`을 함께 적습니다. `providerRestriction`에는 `kind`(`user_requested` 또는 `provider_required_tool`)와 `evidence`를, `provider_required_tool`인 경우 `tool`도 적습니다.
-- 같은 계층의 우선 후보를 건너뛰거나 쿼터 거절 후 재시도할 때 `fallback`에 선택 후보의 `tier`와 구체적인 `reason`을 적습니다.
-- 실제 사용자 모델·effort·계층 지정에는 `request.userOverride`에 지정값과 `evidence`를 적습니다.
-- `request.compositeReason`을 지정하는 모든 복합 배정은 별도 배정이 어려운 구체적인 이유를 `request.compositeEvidence`에 적습니다. 복합 사유 없이 미등록 유형을 쓰면 분류 근거를 `request.unregisteredTaskEvidence`에 적습니다. 승급에서 이전 계층이 이전 작업 유형의 고정 계층과 다르면 `request.promotion.previousTierEvidence`를 적습니다.
-
-Preload는 실제 T3 실행 경로에서 현재 capability를 읽고, 후보 정렬과 위임 인자를 검증한 뒤 호출을 전달합니다. 예외 근거는 Main이 확인해 적은 사유입니다. 가드는 근거의 입력 여부와 형식을 확인하며, Main은 사용자 지정·도구 제약·쿼터 오류 등 실제 관측과 사유가 일치하는지 확인합니다.
+사용자가 제공자를 지정했거나 필요한 도구가 특정 제공자에서만 동작하면 `request.providerInstanceId`로 제한하고 사유를 보고에 적습니다. 사용자 모델·effort·계층 지정은 `request.userOverride`에 실제 지정값을 넣습니다. 복합 배정, 미등록 유형과 승급의 판단 근거는 기존 배정 본문과 보고에 남깁니다. Main은 분류·선택값과 사용자 지정·도구 제약·쿼터 오류 등 실제 관측이 일치하는지 확인합니다.
 
 [T3 Code 모델 정책](../scripts/t3-model-policy.json)의 각 프로필은 제공자 종류, 모델 ID, 계층, 근거와 필요한 경우 추론 옵션을 선언합니다. 같은 계층에서 `taskTypes`에 실제 작업 유형이 있는 프로필이 우선하며, 그다음 정책 배열 순서를 따릅니다. 동일 프로필을 여러 인스턴스가 지원하면 상속된 제공자, capability 응답 순서로 정렬합니다. `request.providerInstanceId`를 지정하면 해당 인스턴스만 대상으로 삼고, `userOverride`의 명시값도 그대로 제약으로 적용합니다. 런타임에 정확한 모델과 필요한 옵션 값이 있는 조합만 사용합니다.
 
