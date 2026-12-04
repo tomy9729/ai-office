@@ -52,6 +52,7 @@
       "list_changed_files": "변경 파일 목록 정리",
       "summarize_git_diff": "Git diff 요약",
       "short_work_summary": "짧은 작업 내역 정리",
+      "simple_execution_plan": "목표·범위·접근법이 정해진 작업의 실행 순서 정리",
       "templated_documentation": "정형화된 문서 작성",
       "translation_resources": "번역 리소스 추가 및 수정",
       "prescribed_code_cleanup": "명확한 조건에 따른 코드 정리"
@@ -75,6 +76,7 @@
       "general_test_plan": "일반적인 테스트 계획 수립",
       "general_code_review": "일반적인 코드 리뷰",
       "implementation_plan": "구현 작업 계획 작성",
+      "requirements_gap_review": "범위가 제한된 요구사항의 누락·모호함과 확인 질문 정리",
       "general_technical_documentation": "일반적인 기술 문서 작성",
       "task_dependency_analysis": "개발 작업 분할 및 의존성 파악",
       "limited_existing_ui_enhancement": "기존 화면의 제한적인 기능 개선",

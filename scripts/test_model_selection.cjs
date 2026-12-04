@@ -13,18 +13,18 @@ const pair = (model, reasoning_effort) => ({model, reasoning_effort});
 
 test('specification examples and all fixed task IDs keep their assigned tier', () => {
   const examples = {
-    T1: ['git_commit', 'git_push', 'specified_code_delete', 'literal_bulk_replace'],
-    T2: ['find_file_or_code', 'find_symbol_usage', 'simple_css_change', 'fix_import'],
-    T3: ['patterned_api_integration', 'simple_ui_component', 'general_unit_test'],
+    T1: ['git_commit', 'git_push', 'specified_code_delete', 'literal_bulk_replace', 'run_tests'],
+    T2: ['find_file_or_code', 'find_symbol_usage', 'simple_css_change', 'fix_import', 'simple_execution_plan'],
+    T3: ['patterned_api_integration', 'simple_ui_component', 'general_unit_test', 'requirements_gap_review'],
     T4: ['related_multi_file_change', 'long_code_or_document_analysis', 'meaningful_code_comment',
       'complex_git_conflict_resolution', 'complex_state_management'],
     T5: ['system_architecture_design', 'core_architecture_change', 'core_algorithm_design',
-      'ai_office_operations_design', 'ai_office_model_policy_redesign'],
+      'ai_office_operations_design', 'ai_office_model_policy_redesign', 'complex_requirement_conflict_resolution'],
   };
   for (const [tier, ids] of Object.entries(examples)) {
     for (const taskType of ids) assert.equal(resolve({taskType}).selectedTier, tier, taskType);
   }
-  assert.deepEqual(Object.values(policy.taskTypes).map(tasks => Object.keys(tasks).length), [22, 22, 22, 27, 17]);
+  assert.deepEqual(Object.values(policy.taskTypes).map(tasks => Object.keys(tasks).length), [22, 23, 23, 27, 17]);
   const seen = new Set();
   for (const [tier, tasks] of Object.entries(policy.taskTypes)) {
     for (const taskType of Object.keys(tasks)) {

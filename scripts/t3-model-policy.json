@@ -8,16 +8,16 @@
     {"driverKind": "claudeAgent", "model": "claude-haiku-5-5", "tier": "T2", "reasoning": {"id": "effort", "value": "medium"}, "rationale": "범위가 명확하며 지시 해석이 필요한 편집·조사"},
     {"driverKind": "antigravity", "model": "gemini-4-hydrogen", "tier": "T2", "reasoning": {"id": "thought_level", "value": "medium"}, "taskTypes": ["find_file_or_code", "find_symbol_usage"], "rationale": "범위가 명확한 조사와 검색 결과의 파일·심볼 문맥 확인"},
 
-    {"driverKind": "codex", "model": "gpt-6.2-sol", "tier": "T3", "reasoning": {"id": "reasoningEffort", "value": "medium"}, "rationale": "표준 구현·코드 이해·도구 활용"},
-    {"driverKind": "claudeAgent", "model": "claude-sonnet-5-5", "tier": "T3", "reasoning": {"id": "effort", "value": "medium"}, "taskTypes": ["general_code_review", "general_technical_documentation"], "rationale": "표준 구현·검증과 근거를 정리하는 코드 리뷰·기술 문서"},
+    {"driverKind": "codex", "model": "gpt-6.2-sol", "tier": "T3", "reasoning": {"id": "reasoningEffort", "value": "medium"}, "taskTypes": ["task_dependency_analysis"], "rationale": "표준 구현·코드 이해·도구 활용과 개발 작업의 분할·의존성 파악"},
+    {"driverKind": "claudeAgent", "model": "claude-sonnet-5-5", "tier": "T3", "reasoning": {"id": "effort", "value": "medium"}, "taskTypes": ["general_code_review", "general_technical_documentation", "implementation_plan", "requirements_gap_review"], "rationale": "표준 구현·검증과 근거를 정리하는 코드 리뷰·기술 문서·구현 계획·요구사항 점검"},
     {"driverKind": "antigravity", "model": "gemini-4-hydrogen", "tier": "T3", "reasoning": {"id": "thought_level", "value": "high"}, "rationale": "표준 실행·구현과 도구 활용"},
 
     {"driverKind": "codex", "model": "gpt-6.2-sol", "tier": "T4", "reasoning": {"id": "reasoningEffort", "value": "high"}, "rationale": "복합 구현과 여러 파일에 걸친 코드 분석"},
-    {"driverKind": "claudeAgent", "model": "claude-opus-5-5", "tier": "T4", "reasoning": {"id": "effort", "value": "high"}, "rationale": "복합 구현과 여러 파일에 걸친 제약 검토"},
+    {"driverKind": "claudeAgent", "model": "claude-opus-5-5", "tier": "T4", "reasoning": {"id": "effort", "value": "high"}, "taskTypes": ["complex_requirements_analysis", "detailed_feature_design"], "rationale": "복합 구현과 여러 제약을 함께 검토하는 요구사항 분석·기능 설계"},
     {"driverKind": "antigravity", "model": "gemini-4-carbon", "tier": "T4", "reasoning": {"id": "thought_level", "value": "high"}, "rationale": "복합 설계·구현과 여러 제약을 고려한 분석"},
 
     {"driverKind": "codex", "model": "gpt-6.2-astra", "tier": "T5", "reasoning": {"id": "reasoningEffort", "value": "high"}, "rationale": "광범위한 영향과 제약을 함께 다루는 설계·고난도 분석"},
     {"driverKind": "claudeAgent", "model": "claude-opus-5-5", "tier": "T5", "reasoning": {"id": "effort", "value": "max"}, "rationale": "깊은 추론이 필요한 설계·고난도 분석"},
-    {"driverKind": "antigravity", "model": "gemini-4-neon", "tier": "T5", "reasoning": {"id": "thought_level", "value": "high"}, "rationale": "긴 맥락과 복합 제약을 함께 다루는 설계·고난도 분석"}
+    {"driverKind": "antigravity", "model": "gemini-4-neon", "tier": "T5", "reasoning": {"id": "thought_level", "value": "high"}, "taskTypes": ["wide_change_strategy"], "rationale": "긴 맥락과 복합 제약을 함께 다루는 광범위한 변경 전략·설계·고난도 분석"}
   ]
 }

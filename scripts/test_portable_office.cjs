@@ -65,6 +65,12 @@ function fixture(t, platform) {
 
 test('Claude installer preserves settings and startup and checks the requested model and effort', t => {
   const {config, emit, agents, install, settings, unrelated} = fixture(t, 'claude');
+  for (const role of ['planner', 'questioner']) {
+    const name = `office-${role}`;
+    const definition = fs.readFileSync(path.join(agents, `${name}.md`), 'utf8');
+    assert.ok(definition.includes(`\nname: ${name}\n`));
+    assert.match(definition, /\ndescription: "[^\n]+"\n---\n/);
+  }
   assert.deepEqual(config.env, unrelated.env);
   assert.deepEqual(config.hooks.SessionStart[0], unrelated.hooks.SessionStart[0]);
   const handler = config.hooks.SessionStart[1].hooks[0];
@@ -105,6 +111,14 @@ test('Claude installer preserves settings and startup and checks the requested m
 
 test('Antigravity startup and registered role models share the task policy', t => {
   const {config, emit, agents, unrelated} = fixture(t, 'antigravity');
+  for (const role of ['planner', 'questioner']) {
+    for (const model of ['flash', 'pro']) {
+      const name = `office-${role}-${model}`;
+      const definition = fs.readFileSync(path.join(agents, `${name}.md`), 'utf8');
+      assert.ok(definition.includes(`\nname: ${name}\n`));
+      assert.ok(definition.includes(`\nsubagent: true\nmainAgent: false\nmodel: ${model}\n---\n`));
+    }
+  }
   assert.deepEqual(config['another-group'], unrelated['another-group']);
   assert.equal(config['ai-office'].SessionStart.length, 1);
   assert.equal(config['ai-office'].PreToolUse.length, 1);

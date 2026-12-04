@@ -9,11 +9,12 @@ AI Office는 대표(User)의 요청을 업무 조율자(Main)가 분석하고 �
 
 Role/Concept은 직무, Model은 모델과 수행 역량이며 독립적으로 선택합니다. Team은 원팀, Skill/Plugin은 업무 도구와 전문 업무 지식, AGENTS.md는 프로젝트 규칙입니다. Plan은 작업 계획, Delegation은 업무 배정, Review는 리뷰, QA는 검증, Report는 업무 보고, Decision log는 의사결정 기록, Core는 운영 규칙입니다.
 
-Main은 항상 Planner 관점의 요구사항 정의·직접 질문과 요구 분석, 코드 읽기, 계획, 영향 판단, 역할·모델 선택, 결과 통합과 업무 완료 기준 확인을 맡습니다. 증거 기반 최종 품질 판단은 QA가 담당합니다. 코드 수정과 test/lint/typecheck/build/commit 실행은 Sub Agent에 맡깁니다. 작은 일은 필요한 한 명만 쓰며 독립 작업에 병렬 이득이 있을 때만 여러 명을 씁니다.
+Main은 요구사항 확정·사용자 질문과 답변 중계, 코드 읽기, 계획, 영향 판단, 역할·모델 선택, 결과 통합과 업무 완료 기준 확인을 맡습니다. 증거 기반 최종 품질 판단은 QA가 담당합니다. 코드 수정과 test/lint/typecheck/build/commit 실행은 Sub Agent에 맡깁니다. 작은 일은 필요한 한 명만 쓰며 독립 작업에 병렬 이득이 있을 때만 여러 명을 씁니다.
 
 | Role / 직무 | 책임 |
 |---|---|
-| Planner / 요구사항 정의 담당 | Main이 위임한 복잡한 요구사항 분석·질문안·실행 명세 전달 |
+| Planner / 요구사항 정의 담당 | Main이 위임한 계획 작업의 요구사항 분석·질문안·실행 명세 전달 |
+| Questioner / 요구사항 공백 검토 담당 | 결과를 크게 바꿀 사용자 결정의 공백을 읽기 전용으로 독립 검토하고 질문안 전달 |
 | Explorer / 조사 담당 | 진입점·호출 흐름·기존 패턴·영향 범위 조사 |
 | Debugger / 문제 분석 담당 | 재현 조건·진단 절차 설계와 실패 증거 기반 근본 원인 분석 |
 | Implementer / 개발 담당 | Main이 정한 범위의 제품·테스트 코드 작성과 수정 |
@@ -23,7 +24,7 @@ Main은 항상 Planner 관점의 요구사항 정의·직접 질문과 요구 �
 | QA / 최종 품질 판단 담당 | 실제 증거를 해석해 요구사항과 전체 품질 최종 판단 |
 | Specialist / 전문 담당 | 지정된 기술·도메인 조사와 제한된 자문 |
 
-역할 정의는 [roles/](roles)에 있습니다. 현재 runtime이 제공하는 agent_type을 선택하거나, 필요한 office-* 값이 없으면 지원되는 일반 agent(예: default)에 원본 역할의 developer_instructions와 task 조건을 전달합니다. office-planner가 현재 세션에 없으면 이 fallback을 쓰며 설치 후 즉시 도구에 나타난다고 가정하지 않습니다. 없는 API를 만들지 않으며 위임이 불가능한 경우 제한을 보고합니다. child는 배정된 결과를 보고한 뒤 task를 끝내고 Office를 다시 구성하지 않습니다. 후속 task도 [Agent 재사용 규칙](SKILL.md#agent-실행과-종료)을 적용합니다. 종료 기능은 runtime이 제공하는 범위에서만 사용합니다.
+역할 정의는 [roles/](roles)에 있습니다. 현재 runtime이 제공하는 agent_type을 선택하거나, 필요한 office-* 값이 없으면 지원되는 일반 agent(예: default)에 원본 역할의 developer_instructions와 task 조건을 전달합니다. office-planner 또는 office-questioner가 현재 세션에 없으면 이 fallback을 쓰며 설치 후 즉시 도구에 나타난다고 가정하지 않습니다. 없는 API를 만들지 않으며 위임이 불가능한 경우 제한을 보고합니다. child는 배정된 결과를 보고한 뒤 task를 끝내고 Office를 다시 구성하지 않습니다. 후속 task도 [Agent 재사용 규칙](SKILL.md#agent-실행과-종료)을 적용합니다. 종료 기능은 runtime이 제공하는 범위에서만 사용합니다.
 
 서브에이전트는 [작업 유형별 모델 선택 정책](references/model-selection.md)에 따라 배정합니다. 작업 유형과 계층은 [model-policy.json](references/model-policy.json), 현재 런타임에 맞춘 모델·effort와 평가 근거는 [model-inventory.json](references/model-inventory.json)에 있습니다. [선택 검증 도구](scripts/model-selection.cjs)와 신뢰한 [spawn hook](#spawn-hook-설치)은 같은 정책을 사용합니다. 담당자 표시와 생성 예시는 [SKILL.md](SKILL.md#담당자-표시-제목)와 [템플릿](references/templates.md#담당자-표시와-할당)을 따릅니다.
 
@@ -31,7 +32,7 @@ Main은 항상 Planner 관점의 요구사항 정의·직접 질문과 요구 �
 
 ## Workflow와 Execution Plan
 
-요청 → Main의 상시 요구사항 정의·질문 → 필요 시 복잡한 분석만 Planner 위임 → Main 담당자 배정 → 수행·리뷰·검증 → Main 통합 → 보고·기록 순서로 진행합니다. 명확한 요청은 Main이 PLANNER_PASS로 즉시 통과시키고, 중요한 모호함은 Main이 직접 확인합니다. 별도 Planner는 복잡한 요구사항 분석을 분리할 때 선택합니다. NEED_INFO는 의존 구현만 보류하며 독립 조사·작업은 계속합니다. Main은 READY 요약 후 내부 실행 기준을 정리하며 child 인계 양식을 매번 사용자에게 출력하지 않습니다. 위임한 Planner의 READY 요약·명세, Main 질문 중계와 재질문 예시는 [Planner 운영](references/planner.md), 필수 경계는 [Planner Gate](SKILL.md#planner-gate)를 따릅니다. Planner 상태는 기존 업무·전체 metadata와 분리합니다. 업무량과 내부 배정 전략을 독립적으로 판단합니다. Main은 구현 난이도·영향 범위·불확실성·실패 위험을 각각 1~3점으로 판단해 LOW/MEDIUM/HIGH 전략을 선택하고, 실패 위험 3점은 합계와 무관하게 HIGH로 처리합니다. 점수는 내부 판단에만 쓰며 기존 필수 검증·독립성과 모델 선택 기준을 유지합니다. Explorer의 근거는 Main을 통해 필요한 후속 역할에 전달하고, 부족하거나 변경으로 무효화된 부분만 추가 확인합니다. 테스트가 필요 없는 작은 변경은 Implementer 한 명으로 처리할 수 있고, 검증이 필요하면 TestPlanner·TestExecutor·QA를 위험에 따라 선택하되 책임 owner를 합치지 않습니다. 최소 절차·독립 리뷰·QA 선택 기준은 [SKILL.md](SKILL.md#최소-절차와-검증-선택), 팀 예시는 [teams.md](references/teams.md)를 참고합니다.
+요청 → Planner Gate 확인 → 필요한 계획·공백 검토 배정과 사용자 질문 → Main 담당자 배정 → 수행·리뷰·검증 → Main 통합 → 보고·기록 순서로 진행합니다. 방법과 완료 기준이 정해진 기계적 요청은 Main이 PLANNER_PASS로 통과시킵니다. 범위가 제한되어도 접근·순서·검증을 정해야 하면 Planner에 `simple_execution_plan`(T2)으로 위임하고, 복잡한 계획은 실제 작업 유형에 따라 T3 이상으로 위임합니다. 드러나지 않은 사용자 결정이 결과를 크게 바꿀 수 있으면 선택적으로 Questioner를 배정하며 Planner와 병렬로 실행할 수 있습니다. 중요한 질문은 Main이 다른 담당자의 완료를 기다리지 않고 즉시 사용자에게 전달합니다. NEED_INFO는 의존 단계만 보류하며 독립적인 읽기 작업은 계속합니다. READY 실행 명세, 질문 중계와 재질문 예시는 [Planner 운영](references/planner.md), 필수 경계는 [Planner Gate](SKILL.md#planner-gate)를 따릅니다. Planner 상태는 기존 업무·전체 metadata와 분리합니다. 업무량과 내부 배정 전략을 독립적으로 판단합니다. Main은 구현 난이도·영향 범위·불확실성·실패 위험을 각각 1~3점으로 판단해 LOW/MEDIUM/HIGH 전략을 선택하고, 실패 위험 3점은 합계와 무관하게 HIGH로 처리합니다. 점수는 내부 판단에만 쓰며 기존 필수 검증·독립성과 모델 선택 기준을 유지합니다. Explorer의 근거는 Main을 통해 필요한 후속 역할에 전달하고, 부족하거나 변경으로 무효화된 부분만 추가 확인합니다. 테스트가 필요 없는 작은 변경은 Implementer 한 명으로 처리할 수 있고, 검증이 필요하면 TestPlanner·TestExecutor·QA를 위험에 따라 선택하되 책임 owner를 합치지 않습니다. 최소 절차·독립 리뷰·QA 선택 기준은 [SKILL.md](SKILL.md#최소-절차와-검증-선택), 팀 예시는 [teams.md](references/teams.md)를 참고합니다.
 
 Plan Mode 최종 계획은 `<proposed_plan>` 안의 `AI OFFICE · WORK ORDER`로 작성합니다. 크기에 맞는 양식은 [templates.md](references/templates.md#plan-mode-업무-계획서), 실행 경계와 선택 규칙은 [SKILL.md](SKILL.md#plan-mode-업무-계획서)가 원본입니다.
 
@@ -112,7 +113,7 @@ AI Office는 일을 수행하는 방식을 정합니다. 프로젝트 AGENTS.md�
 
 회사 환경 예: `AI Office + 회사 전문 Plugin + 프로젝트 AGENTS.md`. Explorer는 프로젝트 조사 Skill을, Reviewer는 회사 검토 Skill을, QA는 해당 프로젝트 검증 기준을 조합합니다. 기존 회사 Plugin은 그대로 사용합니다.
 
-개인 환경 예: `AI Office + my-web-app/AGENTS.md + 필요한 project-specific Skill`. 회사 Plugin 없이도 아홉 역할, 계획·위임·통합·검증·보고·완료 판단을 사용할 수 있습니다.
+개인 환경 예: `AI Office + my-web-app/AGENTS.md + 필요한 project-specific Skill`. 회사 Plugin 없이도 열 역할, 계획·위임·통합·검증·보고·완료 판단을 사용할 수 있습니다.
 
 ## 설치
 
@@ -137,7 +138,7 @@ Get-ChildItem -LiteralPath "$officeInstall/roles" -Filter 'office-*.toml' | ForE
 }
 ```
 
-링크 권한이 없으면 동명 역할을 먼저 백업하고 원본과 차이를 검토한 뒤 아홉 office 역할만 복사합니다. 다른 custom agent는 건드리지 않습니다.
+링크 권한이 없으면 동명 역할을 먼저 백업하고 원본과 차이를 검토한 뒤 열 office 역할만 복사합니다. 다른 custom agent는 건드리지 않습니다.
 
 ```powershell
 $officeInstall = "$HOME/.agents/skills/ai-office"
@@ -148,7 +149,7 @@ Get-ChildItem -LiteralPath "$officeInstall/roles" -Filter 'office-*.toml' | ForE
 }
 ```
 
-기존 복사 설치는 `~/.codex/skills/ai-office` checkout과 `~/.codex/agents`의 아홉 역할 복사본을 유지합니다. 설치본 역할을 직접 편집하지 않고 repo의 roles를 원본으로 사용합니다. 업데이트 후에는 아래 동기화 명령을 실행합니다. 링크를 쓸 수 있으면 checkout 하나가 Skill과 역할의 공통 원본입니다. 역할 파일은 name, description, developer_instructions를 사용하며 config.toml 변경은 필요하지 않습니다. 업데이트로 새 office 역할이 생기면 없는 파일은 추가하고, 기존 설치본은 이전 원본과 비교해 사용자 변경이 없을 때만 갱신합니다. 다른 custom agent는 건드리지 않습니다. 현재 세션의 catalog가 즉시 갱신된다고 가정하지 말고 다음 세션에서 Skill과 역할이 발견되는지 확인합니다.
+기존 복사 설치는 `~/.codex/skills/ai-office` checkout과 `~/.codex/agents`의 열 역할 복사본을 유지합니다. 설치본 역할을 직접 편집하지 않고 repo의 roles를 원본으로 사용합니다. 업데이트 후에는 아래 동기화 명령을 실행합니다. 링크를 쓸 수 있으면 checkout 하나가 Skill과 역할의 공통 원본입니다. 역할 파일은 name, description, developer_instructions를 사용하며 config.toml 변경은 필요하지 않습니다. 업데이트로 새 office 역할이 생기면 없는 파일은 추가하고, 기존 설치본은 이전 원본과 비교해 사용자 변경이 없을 때만 갱신합니다. 다른 custom agent는 건드리지 않습니다. 현재 세션의 catalog가 즉시 갱신된다고 가정하지 말고 다음 세션에서 Skill과 역할이 발견되는지 확인합니다.
 
 전역 AGENTS.md에는 [examples/AGENTS.example.md](examples/AGENTS.example.md)의 진입점과 필요한 개인 설정만 둡니다. 프로젝트 지침은 프로젝트 AGENTS.md에 둡니다. Skill 폴더 전체를 junction으로 연결하는 대신 실제 checkout을 발견 경로에 둡니다.
 

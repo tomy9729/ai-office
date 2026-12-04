@@ -38,6 +38,8 @@ Windows에 설치된 T3 Code 0.1.13 데스크톱과 기존 서버를 정상 종�
 
 기본 바로가기에서 실행한 T3 데스크톱은 서버에 preload를 전달하지 않아 가드가 적용되지 않습니다. 이 실행 경로는 Windows의 로컬 웹 서버에 적용되며 T3 배포 파일 수정 없이 동작합니다. T3 버전을 올리면 패키지의 서버 경로, preload 연결, `delegate_task`의 허용·차단 동작을 다시 검증합니다.
 
+실행 중인 가드 서버는 로드한 정책을 캐시합니다. 정책 변경을 반영하려면 후보를 조회하는 설치 체크아웃에서 가드 서버를 다시 시작합니다.
+
 T3 Code에서 Codex, Claude Code, Antigravity에 배정할 때는 호스트의 `delegate_task`를 사용합니다. Main은 `orchestrator_capabilities`의 전체 응답과 실제 작업의 분류 요청을 Node.js 선택기에 전달합니다. 정해진 테스트 집합 실행은 `run_tests`(T1)입니다. 표준 입력용 JSON의 `request`에는 요청 객체(예: `{"taskType":"run_tests"}`), `capabilities`에는 전체 응답을 넣습니다.
 
 ```sh
@@ -68,6 +70,22 @@ Preload는 실제 T3 실행 경로에서 현재 capability를 읽고, 후보 정
 [T3 Code 모델 정책](../scripts/t3-model-policy.json)의 각 프로필은 제공자 종류, 모델 ID, 계층, 근거와 필요한 경우 추론 옵션을 선언합니다. 같은 계층에서 `taskTypes`에 실제 작업 유형이 있는 프로필이 우선하며, 그다음 정책 배열 순서를 따릅니다. 동일 프로필을 여러 인스턴스가 지원하면 상속된 제공자, capability 응답 순서로 정렬합니다. `request.providerInstanceId`를 지정하면 해당 인스턴스만 대상으로 삼고, `userOverride`의 명시값도 그대로 제약으로 적용합니다. 런타임에 정확한 모델과 필요한 옵션 값이 있는 조합만 사용합니다.
 
 T1은 기존 역할·권한 규칙 안에서 명령이나 스크립트로 완료할 수 있는지 먼저 확인합니다. LLM이 필요한 T1과 제한된 T2는 경량 프로필을 사용합니다. T3는 일반 구현·분석·검증에 맞는 표준 모델을 사용하며, T4와 T5는 복합 구현·설계와 고난도 추론을 맡을 상위 프로필을 사용합니다. 같은 계층에서 LLM이 필요한 범위가 명확한 파일·심볼 조사는 Gemini, 일반 코드 리뷰와 기술 문서 작성은 Claude를 우선합니다. 일반 구현은 배열 순서에 따라 Codex가 우선입니다.
+
+#### 계획·요구사항 작업 유형별 우선 모델
+
+위임이 필요한 배정의 실제 작업 유형을 기준으로 아래 우선 모델을 적용합니다. 위임 여부는 [작업 운영](../SKILL.md#작업-운영)의 기준을 따릅니다. Main이 직접 실행 순서를 정리하는 경우에는 별도 배정 없이 진행할 수 있습니다.
+
+| 계층 | 작업 유형 | T3 Code 우선 모델과 추론 수준 |
+| --- | --- | --- |
+| T2 | `simple_execution_plan` · 목표·범위·접근법이 정해진 작업의 실행 순서 정리 | GPT-6-luna medium |
+| T3 | `implementation_plan` · 일반적인 구현 계획 작성 | Claude Sonnet 5.5 medium |
+| T3 | `requirements_gap_review` · 범위가 제한된 요구사항의 누락·모호함과 확인 질문 정리 | Claude Sonnet 5.5 medium |
+| T3 | `task_dependency_analysis` · 개발 작업 분할 및 의존성 파악 | GPT-6.2-sol medium |
+| T4 | `complex_requirements_analysis` · 여러 이해관계나 제약을 함께 검토하는 요구사항 분석 | Claude Opus 5.5 high |
+| T4 | `detailed_feature_design` · 신규 기능의 상세 설계 | Claude Opus 5.5 high |
+| T5 | `wide_change_strategy` · 광범위한 변경의 기술 전략 수립 | Gemini 4 Neon high |
+
+Planner와 Questioner를 포함해 같은 유형의 배정에는 같은 기준을 적용합니다. Questioner가 정해진 범위에서 질문안을 만들면 `requirements_gap_review`를 적용합니다. 여러 이해관계나 제약을 비교해 중요한 요구사항을 확인해야 하면 `complex_requirements_analysis`를, 복잡한 요구사항 간 충돌을 해결해야 하면 `complex_requirement_conflict_resolution`(T5)을 적용합니다.
 
 Antigravity 프로필은 T3 Code의 실제 `orchestrator_capabilities` 응답에서 노출된 Hydrogen, Carbon, Neon의 `thought_level`을 사용합니다. 이 응답은 모델 ID와 옵션을 요청할 수 있다는 근거입니다. 실제 위임에서 실행된 모델과 옵션은 별도로 관측합니다. [Google Antigravity 모델 문서](https://antigravity.google/docs/models)
 

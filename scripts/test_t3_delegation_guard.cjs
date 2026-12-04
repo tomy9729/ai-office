@@ -21,7 +21,7 @@ function provider(providerInstanceId, driverKind, option, models) {
 function capabilities() {
   return {inheritedProviderInstanceId: 'codex-main', runtimeMode: 'full-access', providers: [
     provider('codex-main', 'codex', 'reasoningEffort', {'gpt-6-luna': ['low', 'medium'], 'gpt-6.2-sol': ['medium', 'high']}),
-    provider('claude-team', 'claudeAgent', 'effort', {'claude-haiku-5-5': ['low', 'medium']}),
+    provider('claude-team', 'claudeAgent', 'effort', {'claude-haiku-5-5': ['low', 'medium'], 'claude-sonnet-5-5': ['medium']}),
     provider('gemini-main', 'antigravity', 'thought_level', {'gemini-4-hydrogen': ['low', 'medium', 'high']}),
   ]};
 }
@@ -57,6 +57,18 @@ test('task preference is honored and a lower-priority target needs same-tier fal
   const fallback = {tier: 'T2', reason: 'The preferred search provider lacks access to the private workspace.'};
   assert.deepEqual(validate({...search, target: codex, fallback}).target, codex);
   assert.throws(() => validate({...search, target: hydrogen, fallback}), /requires a skipped candidate or a retry/);
+});
+
+test('the delegation guard enforces the planning target and same-tier fallback', () => {
+  const request = {taskType: 'requirements_gap_review'};
+  const sonnet = target('claude-team', 'claude-sonnet-5-5', 'effort', 'medium');
+  const codex = {...sol, options: {reasoningEffort: 'medium'}};
+  assert.deepEqual(validateT3ToolInput(toolInput({request}, sonnet), capabilities()).target, sonnet);
+  assert.throws(() => validate({request, target: {...sonnet, options: {reasoningEffort: 'medium'}}}), /exact providerInstanceId, model and options/);
+  assert.throws(() => validate({request, target: codex}), /explicit fallback/);
+  const fallback = {tier: 'T3', reason: 'The preferred provider lacks access to the requirements document.'};
+  assert.deepEqual(validate({request, target: codex, fallback}).target, codex);
+  assert.throws(() => validate({request, target: codex, fallback: {...fallback, tier: 'T4'}}), /explicit fallback/);
 });
 
 test('provider restrictions need a specific basis and preserve the exact requested instance', () => {

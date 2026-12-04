@@ -1,18 +1,19 @@
 # 테스트 역할 운영
 
-현재 등록된 역할은 Planner, Explorer, Debugger, Implementer, Reviewer, TestPlanner, TestExecutor, QA, Specialist다. Questioner 역할은 없고 Main이 요구 정의와 사용자 질문을 맡는다. Main은 수용 기준·범위를 전달할 수 있지만 세부 테스트 owner가 아니다. 테스트 설계와 실행의 모델은 다른 배정과 동일하게 실제 작업의 [모델 선택 정책](model-selection.md)을 적용한다.
+현재 등록된 역할은 Planner, Questioner, Explorer, Debugger, Implementer, Reviewer, TestPlanner, TestExecutor, QA, Specialist다. Main이 요구사항 확정과 사용자 질문·답변 중계를 맡는다. Main은 수용 기준·범위를 전달할 수 있지만 세부 테스트 owner가 아니다. 테스트 설계와 실행의 모델은 다른 배정과 동일하게 실제 작업의 [모델 선택 정책](model-selection.md)을 적용한다.
 
 ## 입출력·handoff·책임
 
 | 역할 | 입력·시작 | owner 산출물 | 종료·handoff | 도구·테스트 경계 |
 |---|---|---|---|---|
-| Main | 사용자 요구 | 요구·수용 기준·역할 배정·통합·최종 보고 | 모호 요구는 질문, 복잡한 분석은 Planner | 코드/명령 실행은 위임, 세부 계획 owner 아님 |
-| Planner | Main의 복잡한 요구분석 위임 | 요구 명세·질문안·수용 기준 | NEED_INFO/READY/PASS를 Main에 반환 | 구현·테스트 설계/실행 없음 |
+| Main | 사용자 요구 | 요구·수용 기준·역할 배정·통합·최종 보고 | 모호 요구는 질문, 계획은 Planner, 선택적 공백 검토는 Questioner | 코드/명령 실행은 위임, 세부 계획 owner 아님 |
+| Planner | Main의 계획 작업 위임 | 요구 명세·질문안·수용 기준 | NEED_INFO/READY/PASS를 Main에 반환 | 구현·테스트 설계/실행 없음 |
+| Questioner | Main의 선택적 요구사항 공백 검토 위임 | 질문안·결정 영향과 근거 | NEED_INFO 또는 확인 범위를 Main에 반환 | 사용자 접촉·편집·하위 배정·테스트 없음 |
 | Explorer | 지정 조사 질문 | 코드·호출·영향 사실과 근거 | 지정 질문에 답하고 종료 | 광범위 테스트 설계/실행 없음 |
 | Debugger | 실패 관측·증거 | 재현 protocol, 실패 결과 분석·근본 원인·수정 방향 | 수정은 Implementer, 정식 계획 실행은 TestExecutor | 원인 분석 owner; 실제 재현 실행은 TestExecutor |
 | Implementer | Main의 구현 범위·제약 | 제품·테스트 코드 변경 | 변경·자체 확인 보고 | 코드 수정 owner; 테스트 계획·정식 실행 owner 아님 |
 | Reviewer | diff·요구사항 | 정적 독립 리뷰와 필수 formatter/lint evidence 누락 확인 | 발견 또는 범위·제한 보고 | 실행·품질 판정 없음 |
-| TestPlanner | 요구·diff·수용 기준 | 테스트 계획 JSON과 우선순위·조건·기대값 | 요구 모호하면 Main/Planner; 완료 시 Executor | 실행·코드 수정 금지 |
+| TestPlanner | 요구·diff·수용 기준 | 테스트 계획 JSON과 우선순위·조건·기대값 | 요구 모호하면 Main에 반환; 완료 시 Executor | 실행·코드 수정 금지 |
 | TestExecutor | 고정 계획·최소 맥락 | 계획대로 실행한 case별 actual/evidence/status | FAIL→Debugger, NEEDS_REVIEW→TestPlanner 또는 QA, 결과→Main | 증거 부족·판단 필요는 NEEDS_REVIEW; 분석·수정·품질 판정 금지 |
 | QA | 계획·evidence·수용 기준 | 증거 해석과 최종 품질 판단 | 근거·제한을 Main에 반환 | 중복 계획·실행 금지 |
 | Specialist | Main의 제한된 전문 질문 | 전문 분석·권고 | Main에 반환 | 구현·테스트 설계/실행 없음 |
@@ -72,13 +73,13 @@ node --test scripts/test_model_selection.cjs scripts/test_spawn_model_guard.cjs 
 
 ## Owner 매트릭스
 
-| 작업 | Main | Planner | Explorer | Debugger | Implementer | Reviewer | TestPlanner | TestExecutor | QA | Specialist |
-|---|---|---|---|---|---|---|---|---|---|---|
-| 요구 정의·질문 | Owner | 위임 명세 | - | - | - | - | - | - | - | - |
-| 코드 조사 | 조율 | 근거 사용 | Owner | 실패 근거 | 구현 범위 | diff 범위 | 변경 이해 | 계획 내 최소 확인 | evidence 이해 | 지정 조사 |
-| 제품/테스트 코드 수정 | 범위 | - | - | 수정방향 | Owner | - | - | 금지 | - | - |
-| 정적 리뷰 | 통합 | - | - | - | - | Owner | - | - | 누락 참고 | - |
-| 테스트 설계 | 범위·수용 기준 | 명세 | - | 진단 protocol | 테스트 코드만 | 계획 일치 여부 | Owner | 금지 | 결과 기준 이해 | - |
-| 계획 실행·증거 | 위임 | - | - | 원인분석에 필요한 실행을 TestExecutor에 요청 | 자체 확인 범위만 | 누락 확인 | 금지 | Owner | evidence 참고 | - |
-| 실패 원인 | 통합 | - | 사실 조사 | Owner | 배정 수정 | 회귀 영향 | 계획 명확성 | 증거만 | 결과 해석 | 전문 근거 |
-| 최종 품질 판단 | 최종 통합 | - | - | - | - | 정적 검토 | - | 금지 | Owner | - |
+| 작업 | Main | Planner | Questioner | Explorer | Debugger | Implementer | Reviewer | TestPlanner | TestExecutor | QA | Specialist |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 요구 정의·질문 | Owner | 위임 명세 | 공백 검토·질문안 | - | - | - | - | - | - | - | - |
+| 코드 조사 | 조율 | 근거 사용 | - | Owner | 실패 근거 | 구현 범위 | diff 범위 | 변경 이해 | 계획 내 최소 확인 | evidence 이해 | 지정 조사 |
+| 제품/테스트 코드 수정 | 범위 | - | - | - | 수정방향 | Owner | - | - | 금지 | - | - |
+| 정적 리뷰 | 통합 | - | - | - | - | - | Owner | - | - | 누락 참고 | - |
+| 테스트 설계 | 범위·수용 기준 | 명세 | - | - | 진단 protocol | 테스트 코드만 | 계획 일치 여부 | Owner | 금지 | 결과 기준 이해 | - |
+| 계획 실행·증거 | 위임 | - | - | - | 원인분석에 필요한 실행을 TestExecutor에 요청 | 자체 확인 범위만 | 누락 확인 | 금지 | Owner | evidence 참고 | - |
+| 실패 원인 | 통합 | - | - | 사실 조사 | Owner | 배정 수정 | 회귀 영향 | 계획 명확성 | 증거만 | 결과 해석 | 전문 근거 |
+| 최종 품질 판단 | 최종 통합 | - | - | - | - | - | 정적 검토 | - | 금지 | Owner | - |

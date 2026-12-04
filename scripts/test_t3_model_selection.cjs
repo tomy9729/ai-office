@@ -81,6 +81,29 @@ test('task preference orders candidates without removing same-tier fallback opti
   }
 });
 
+test('planning and requirement work prefers exact profiles by task type across roles', () => {
+  const sonnet = target('claude-team', 'claude-sonnet-5-5', {effort: 'medium'});
+  const opus = target('claude-team', 'claude-opus-5-5', {effort: 'high'});
+  const matrix = [
+    ['simple_execution_plan', 'T2', target('codex-main', 'gpt-6-luna', {reasoningEffort: 'medium'})],
+    ['implementation_plan', 'T3', sonnet],
+    ['requirements_gap_review', 'T3', sonnet],
+    ['task_dependency_analysis', 'T3', target('codex-main', 'gpt-6.2-sol', {reasoningEffort: 'medium'})],
+    ['complex_requirements_analysis', 'T4', opus],
+    ['detailed_feature_design', 'T4', opus],
+    ['wide_change_strategy', 'T5', target('gemini-main', 'gemini-4-neon', {thought_level: 'high'})],
+    ['complex_requirement_conflict_resolution', 'T5', target('codex-main', 'gpt-6.2-astra', {reasoningEffort: 'high'})],
+  ];
+  for (const [taskType, tier, preferred] of matrix) {
+    const result = resolve({taskType, role: 'Planner'});
+    assert.deepEqual(result, resolve({taskType, role: 'Questioner'}), taskType);
+    assert.equal(result.selectedTier, tier, taskType);
+    assert.equal(result.decision, 'fixed_mapping', taskType);
+    assert.deepEqual(result.candidates.map(candidate => candidate.tier), [tier, tier, tier], taskType);
+    assert.deepEqual(targets(result)[0], preferred, taskType);
+  }
+});
+
 test('an exact provider instance limits selection and tied profiles favor the inherited instance', () => {
   const caps = capabilities();
   const anotherCodex = {...caps.providers[0], providerInstanceId: 'codex-team'};
