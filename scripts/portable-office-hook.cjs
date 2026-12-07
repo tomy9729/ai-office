@@ -117,7 +117,9 @@ function sessionContext(platform) {
   if (t3Code) {
     context.push(
       'T3 Code의 AI Office 배정은 `delegate_task`를 사용합니다. AI Office 설치 checkout에서 `node scripts/t3-model-selection.cjs -`를 실행합니다. ' +
-      '표준 입력 JSON에 `request`와 `orchestrator_capabilities`의 전체 응답인 `capabilities`를 넣고 선택한 후보의 `target`을 사용합니다.',
+      '표준 입력 JSON에 `request`와 `orchestrator_capabilities`의 전체 응답인 `capabilities`를 넣고 선택한 후보의 `target`을 사용합니다. ' +
+      '가드가 연결된 서버에서 `task` 첫 줄에 `AI Office delegation: {"request":{"taskType":"run_tests"}}` 형식으로 선택 요청을 전달합니다. ' +
+      '리뷰 요청의 `avoidModels`에는 알고 있는 구현 모델 ID를 넣고, 해당 모델을 모르면 `[]`를 넣습니다.',
     );
     return context.join('\n');
   }
