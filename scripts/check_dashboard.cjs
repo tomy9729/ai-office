@@ -16,16 +16,20 @@ const evidence='Missed a file called "</script><img src=x>".';
 const assignment={role:'Explorer',task_type:'find_file_or_code',mapping_tier:'T2',base_tier:'T2',selected_tier:'T2',
   action:'spawn',requested_model:'requested',actual_model:'observed',reasoning_effort:'low',reason:'Find files.',promotions:[],status:'failure'};
 rows[0].model_assignments=[
-  {...assignment,task_id:'AO-0/A1'},
-  {...assignment,task_id:'AO-0/A2',selected_tier:'T3',requested_model:'retried',actual_model:'retried',status:'success',retry_of:'A1',
-    promotions:[{task_type:'find_file_or_code',from_tier:'T2',to_tier:'T3',reason:'result_error',evidence,reused_result:false}],usage:{output_tokens:0}},
+  {...assignment,assignment_id:'A1',task_id:'AO-0/A1',provider_family:'codex',elapsed_ms:0,test_outcome:'fail',
+    usage:{output_tokens:1,cost_usd:0.5},usage_sources:{cost_usd:'billing'}},
+  {...assignment,assignment_id:'A2',task_id:'AO-0/A2',selected_tier:'T3',requested_model:'retried',actual_model:'retried',status:'success',retry_of:'A1',
+    promotions:[{task_type:'find_file_or_code',from_tier:'T2',to_tier:'T3',reason:'result_error',evidence,reused_result:false}],
+    provider_family:'claude',difficulty:'M',elapsed_ms:30,trigger_reason:'initial_assignment',transition_reason:'insufficient_result',
+    policy_version:2,test_outcome:'pass',review_outcome:'not_run',usage:{output_tokens:0},usage_sources:{output_tokens:'runtime'}},
 ];
 rows[1].model_assignments=[
-  {...assignment,task_id:'AO-1/A1',task_type:'complex_bug_analysis',mapping_tier:'T4',base_tier:'T4'},
-  {...assignment,task_id:'AO-1/A2',task_type:'unregistered',mapping_tier:null,base_tier:'T3',selected_tier:'T3',
+  {...assignment,assignment_id:'A1',task_id:'AO-1/A1',task_type:'complex_bug_analysis',mapping_tier:'T4',base_tier:'T4',
+    provider_family:'codex',elapsed_ms:40,review_outcome:'fail',usage:{output_tokens:2,cost_usd:0.25},usage_sources:{cost_usd:'billing',output_tokens:'runtime'}},
+  {...assignment,assignment_id:'A2',task_id:'AO-1/A2',task_type:'unregistered',mapping_tier:null,base_tier:'T3',selected_tier:'T3',
     exception:'default',requested_model:'requested-only',actual_model:null,status:'unknown'},
-  {...assignment,task_id:'AO-1/A3',action:'followup',requested_model:'followup-only',actual_model:'existing',
-    exception:'user_tier',selected_tier:'T4',status:'success'},
+  {...assignment,assignment_id:'A3',task_id:'AO-1/A3',action:'followup',requested_model:'followup-only',actual_model:'existing',
+    exception:'user_tier',selected_tier:'T4',status:'success',provider_family:'gemini'},
 ];
 ids.data.textContent=JSON.stringify({view:'current',date:'2026-10-07',timezone:'UTC',navigation:{current:'index.html'},periods:Object.fromEntries(['current','daily','weekly','monthly'].map(k=>[k,{reports:rows,decisions:Array.from({length:7},(_,i)=>({date:'2026-10-07',text:'Decision '+i,url:'../Decisions/DECISIONS.md'})),start:null,end:null}]))});
 const events={},location={_hash:'',get hash(){return this._hash},set hash(v){this._hash='#'+v.replace(/^#/,'');events.hashchange?.()}};
@@ -66,14 +70,41 @@ assert.match(text(ids.content),/매핑 준수율 0% \(0 \/ 1\) · 예외 1건 ·
 assert.match(text(ids.content),/실제 모델 미확인 생성 기록 1건 · 기존 에이전트 후속 요청 1건/);
 assert.deepEqual(metricRows('모델별 호출 및 요청 기록'),[['observed',1,0],['requested',0,1],['requested-only',0,1]]);
 assert(metricRows('작업 유형별 모델 사용').some(row=>row[0]==='unregistered'&&row[3]===1&&row[6]===1));
+assert.deepEqual(metricRows('제공자별 실행 결과').map(row=>[row[0],row[4]]),
+  [['Codex','100% (1 / 1)'],['Gemini','0% (0 / 1)'],['미기록','—']]);
 location.hash='view=analytics';assert.match(text(ids.content),/매핑 준수율 50% \(1 \/ 2\) · 예외 2건 · 미등록 1건/);
 assert.match(text(ids.content),/계층 변경 배정 3건 · 승급 1회/);
 assert.deepEqual(metricRows('계층별 배정 결과').slice(1,4),[['T2',2,2,0,0],['T3',2,0,1,1],['T4',1,0,0,0]]);
 assert.deepEqual(metricRows('모델별 호출 및 요청 기록'),[['observed',2,0],['requested',0,2],['requested-only',0,1],['retried',1,1]]);
+assert.match(text(ids.content),/참고 비중 Codex 40% \/ Claude 35% \/ Gemini 25%/);
+assert.deepEqual(metricRows('제공자별 실행 결과'),[
+  ['Claude',1,'1 / 0 / 0','1 / 0 / 0','50% (1 / 2)','30 ms · 1건','1 / 0 / 0 / 0','0 / 0 / 1 / 0'],
+  ['Codex',2,'0 / 2 / 0','0 / 1 / 0','50% (1 / 2)','20 ms · 2건','0 / 1 / 0 / 1','0 / 1 / 0 / 1'],
+  ['Gemini',1,'1 / 0 / 0','1 / 0 / 0','0% (0 / 2)','—','0 / 0 / 0 / 1','0 / 0 / 0 / 1'],
+  ['미기록',1,'0 / 0 / 1','0 / 0 / 1','—','—','0 / 0 / 0 / 1','0 / 0 / 0 / 1'],
+]);
+assert.deepEqual(metricRows('제공자별 관측 사용량'),[
+  ['Claude','output_tokens','runtime','0',1],
+  ['Codex','cost_usd','billing','0.75',2],
+  ['Codex','output_tokens','미기록','1',1],
+  ['Codex','output_tokens','runtime','2',1],
+]);
+// Only the last member of a transitive retry chain is terminal, even across providers.
+context.chain=[{model_assignments:[
+  {...assignment,assignment_id:'A1',provider_family:'codex'},
+  {...assignment,assignment_id:'A2',retry_of:'A1',provider_family:'claude'},
+  {...assignment,assignment_id:'A3',retry_of:'A2',status:'success'},
+  {...assignment,assignment_id:'A4',provider_family:'gemini',status:'unknown'},
+]}];
+assert.equal(evalJS('providerMetrics(chain).shareCount'),0);
+assert.equal(evalJS('providerMetrics(chain).providers.get(null).terminalStatus.success'),1);
+assert.equal(evalJS('providerMetrics(chain).providers.get("claude").terminalStatus.failure'),0);
+assert.equal(evalJS('providerMetrics(chain).providers.get("gemini").terminalStatus.unknown'),1);
 location.hash='view=analytics&search=Task+0';
 find(ids.content,'Task 0').click();assert(ids.detail.open);
 assert.match(text(ids['detail-body']),/AO-0\/A2 · Explorer/);
-assert.match(text(ids['detail-body']),/output_tokens 0/);
+assert.match(text(ids['detail-body']),/output_tokens 0 \(runtime\)/);
+assert.match(text(ids['detail-body']),/제공자 claude · 난이도 M · 경과 시간 30 ms · 시작 사유 initial_assignment · 전환 사유 insufficient_result · 정책 버전 2 · 테스트 pass · 리뷰 not_run/);
 assert(all(ids['detail-body']).some(n=>n.tag==='p'&&n.textContent.includes(evidence)));
 assert(!all(ids['detail-body']).some(n=>n.tag==='img'||n.tag==='script'));
 ids.close.click();

@@ -330,3 +330,114 @@ test('CLI accepts JSON files and a standard input envelope', t => {
   assert.equal(invalid.status, 1);
   assert.match(invalid.stderr, /Invalid T3 provider capabilities/);
 });
+
+const v2 = (taskType, role, routing = {}, request = {}) => ({
+  taskType, ...request, routing: {policyVersion: 2, role,
+    allowedProviderInstanceIds: ['codex-main', 'claude-team', 'gemini-main', 'codex-backup'], ...routing},
+});
+const deniedBeforeStart = (candidate, reason) => ({
+  tier: candidate.tier, target: candidate.target, executionState: 'before_start', reason, evidence: 'Provider receipt #1',
+});
+
+test('version 2 scores only the classified tier with configurable job weights, task fit and neutral unknown signals', () => {
+  const impl = v2('general_function', 'Implementer');
+  const planning = v2('general_function', 'Planner');
+  const chosen = resolve(impl).candidates[0];
+  assert.equal(chosen.driverKind, 'codex');
+  assert.equal(resolve(planning).candidates[0].driverKind, 'claudeAgent');
+  assert.equal(chosen.score, Object.values(chosen.scoreBreakdown).reduce((sum, value) => sum + value));
+  assert.equal(chosen.scoreBreakdown.load, 0);
+  assert.equal(chosen.scoreBreakdown.quota, 0);
+  for (const [size, workTier] of Object.entries({XS: 'T1', S: 'T2', M: 'T3', L: 'T4', XL: 'T5'})) {
+    const result = resolve(v2('run_tests', 'TestExecutor', {workSize: size}));
+    assert.equal(result.routing.workTier, workTier);
+    assert.ok(result.candidates.every(candidate => candidate.tier === 'T1'));
+  }
+  const search = resolve(v2('find_symbol_usage', 'Explorer'));
+  assert.equal(search.candidates[0].driverKind, 'antigravity');
+  assert.ok(search.candidates[0].scoreBreakdown.taskFit > 0);
+  const policy = structuredClone(require('./t3-model-policy.json'));
+  policy.routing.taskWeights.general_function = {roleFit: 0, context: 100, toolUse: 0, speed: 0, efficiency: 0};
+  assert.equal(resolveT3Selection(impl, capabilities(), policy).candidates[0].driverKind, 'claudeAgent');
+});
+
+test('ties ignore inventory order and inherited provider and rank the same exact target deterministically', () => {
+  const caps = capabilities();
+  const extra = {...caps.providers[0], providerInstanceId: 'codex-backup'};
+  caps.providers.push(extra);
+  const request = v2('general_function', 'Implementer');
+  const result = targets(resolve(request, caps));
+  const policy = structuredClone(require('./t3-model-policy.json'));
+  policy.profiles.reverse();
+  caps.providers.reverse();
+  caps.inheritedProviderInstanceId = extra.providerInstanceId;
+  assert.deepEqual(targets(resolveT3Selection(request, caps, policy)), result);
+});
+
+test('scope, observed capacity and review independence narrow the eligible runtime capabilities', () => {
+  const signal = {providerInstanceId: 'codex-main', remainingQuotaPercent: 15, loadPercent: 90, evidence: 'Capacity readout'};
+  const request = v2('general_function', 'Implementer', {providerSignals: [signal]});
+  const codex = resolve(request).candidates.find(candidate => candidate.driverKind === 'codex');
+  assert.ok(codex.scoreBreakdown.quota < 0 && codex.scoreBreakdown.load < 0);
+  const caps = capabilities();
+  caps.providers[0].canRunChildTask = false;
+  const only = {...request.routing, allowedProviderInstanceIds: ['codex-main']};
+  assert.deepEqual(resolve({...request, routing: only}, caps).candidates, []);
+  assert.deepEqual(resolve({...request, routing: {...only, allowedProviderInstanceIds: []}}).candidates, []);
+  const zero = {...only, providerSignals: [{...signal, remainingQuotaPercent: 0}]};
+  assert.ok(resolve({...request, routing: zero}).exclusions.some(x => x.reason === 'quota_exhausted'));
+  for (const patch of [{loadPercent: -1}, {remainingQuotaPercent: 101}, {loadPercent: '80'}, {evidence: ' '}]) {
+    assert.throws(() => resolve({...request, routing: {...only, providerSignals: [{...signal, ...patch}]}}), /signals/);
+  }
+  const review = v2('deep_important_code_review', 'Reviewer',
+    {workSize: 'XL', implementationProviderInstanceIds: ['codex-main']}, {avoidModels: ['gpt-6-luna']});
+  assert.equal(resolve(review).routing.reviewCoverage, 'independent_family');
+  assert.ok(resolve(review).candidates.every(c => c.target.providerInstanceId !== 'codex-main'));
+  const backup = {...caps.providers[0], canRunChildTask: true, providerInstanceId: 'codex-backup'};
+  caps.providers = [backup];
+  assert.equal(resolve(review, caps).routing.reviewCoverage, 'same_family_only');
+  const excluded = {...review, avoidModels: ['gpt-6.2-sol']};
+  assert.deepEqual(resolve(excluded, caps).candidates, []);
+  assert.throws(() => resolve(v2('deep_important_code_review', 'Reviewer', {workSize: 'XL'}, {avoidModels: []})),
+    /implementationProviderInstanceIds/);
+});
+
+test('attempts enforce exact targets, scoped failures, terminal outcomes and the three-call limit', () => {
+  const request = v2('general_function', 'Implementer');
+  const first = resolve(request).candidates[0];
+  const quota = deniedBeforeStart(first, 'quota');
+  const withAttempts = (...attempts) => ({...request, routing: {...request.routing, attempts}});
+  const afterQuota = resolve(withAttempts(quota));
+  assert.equal(afterQuota.selectedTier, 'T3');
+  assert.ok(afterQuota.candidates.every(candidate => candidate.target.providerInstanceId !== first.target.providerInstanceId));
+  const failure = deniedBeforeStart(afterQuota.candidates[0], 'unavailable');
+  const last = resolve(withAttempts(quota, failure));
+  assert.equal(last.candidates.length, 1);
+  assert.deepEqual(last.routing.attempts, [quota, failure]);
+  assert.throws(() => resolve(withAttempts(quota, failure, deniedBeforeStart(last.candidates[0], 'unavailable'))), /limit/);
+  assert.throws(() => resolve(withAttempts(quota, quota)), /repeats/);
+  assert.throws(() => resolve(withAttempts({...quota, reason: 'permission_denied'})), /Stop routing/);
+  for (const executionState of ['partial', 'unknown']) {
+    assert.throws(() => resolve(withAttempts({...quota, executionState})), /Stop routing/);
+  }
+  assert.throws(() => resolve(withAttempts({...quota, target: {...quota.target, options: {effort: 'medium'}}})), /assessed exact/);
+  const caps = capabilities();
+  caps.providers.push({...caps.providers[0], providerInstanceId: 'codex-backup'});
+  assert.ok(targets(resolve(withAttempts(quota), caps)).some(candidate => candidate.providerInstanceId === 'codex-backup'));
+});
+
+test('a version 2 promotion requires a matching evidenced insufficient result and only raises one tier', () => {
+  const request = v2('general_bug_fix', 'Debugger');
+  const previous = resolve(request).candidates[0];
+  const attempt = {...deniedBeforeStart(previous, 'insufficient_result'), executionState: 'completed'};
+  const promotion = {previousTaskType: request.taskType, previousTier: 'T3', tier: 'T4', reason: 'result_error',
+    evidence: 'Prior fix left an observed failing case.', reusedResult: false};
+  const promoted = {...request, promotion, routing: {...request.routing, attempts: [attempt]}};
+  assert.equal(resolve(promoted).selectedTier, 'T4');
+  assert.throws(() => resolve({...promoted, routing: request.routing}), /prior attempt/);
+  assert.throws(() => resolve({...promoted, routing: {...request.routing, attempts: [deniedBeforeStart(previous, 'quota')]}}),
+    /tier change/);
+  const second = resolve(promoted).candidates[0];
+  const retry = resolve({...promoted, routing: {...request.routing, attempts: [attempt, deniedBeforeStart(second, 'unavailable')]}});
+  assert.equal(retry.selectedTier, 'T4');
+});

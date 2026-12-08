@@ -143,10 +143,16 @@ estimated_md: 1
         evidence = 'Output included "</script><img src=x>" and missed the dynamic path.'
         promotion = dict(task_type="find_file_or_code", from_tier="T2", to_tier="T3", reason="Result error",
                          evidence=evidence, reused_result=False)
+        evidence_fields = dict(provider_family="claude", difficulty="XL", elapsed_ms=0,
+                               trigger_reason="initial_assignment", transition_reason="insufficient_result",
+                               policy_version=2, test_outcome="pass", review_outcome="not_run",
+                               usage={"output_tokens": 0, "cost_usd": 0.75},
+                               usage_sources={"output_tokens": "runtime", "cost_usd": "billing"})
         retry = dict(first, assignment_id="A2", selected_tier="T3", actual_model="observed",
-                     status="success", retry_of="A1", promotions=[promotion], usage={"output_tokens": 0})
+                     status="success", retry_of="A1", promotions=[promotion], **evidence_fields)
         followup = dict(first, assignment_id="A3", action="followup", task_type="unregistered", mapping_tier=None,
-                        base_tier="T3", selected_tier="T3", exception="default", status="unknown")
+                        base_tier="T3", selected_tier="T3", exception="default", status="unknown",
+                        **dict.fromkeys(evidence_fields))
         self.write("assignments.md", "---\nticket: AO-model\ndate: 2026-10-07\nmodel_assignments: "
                    + json.dumps([first, retry, followup]) + "\n---\n")
         self.write("legacy.md", "---\ndate: 2026-10-08\nmodels:\n  - legacy-only\n---\n")
@@ -157,8 +163,10 @@ estimated_md: 1
         recorded = reports[0]["model_assignments"]
         self.assertEqual([a["task_id"] for a in recorded], ["AO-model/A1", "AO-model/A2", "AO-model/A3"])
         self.assertIsNone(recorded[0]["actual_model"])
-        self.assertNotIn("usage", recorded[0])
-        self.assertEqual(recorded[1]["usage"], {"output_tokens": 0})
+        for key, observed in evidence_fields.items():
+            self.assertNotIn(key, recorded[0])
+            self.assertEqual(recorded[1][key], observed)
+            self.assertIsNone(recorded[2][key])
         self.assertEqual(recorded[1]["promotions"], [promotion])
         self.assertEqual(recorded[1]["retry_of"], "A1")
         self.assertIsNone(recorded[2]["mapping_tier"])
@@ -175,13 +183,23 @@ estimated_md: 1
         original = current.read_bytes()
         assignment = dict(assignment_id="A1", role="Explorer", task_type="find_file_or_code", mapping_tier="T2",
                           base_tier="T2", selected_tier="T2", action="spawn", reason="Find files.", status="unknown")
+        invalid_telemetry = [
+            {"provider_family": "Claude Opus"}, {"difficulty": "XXL"},
+            {"elapsed_ms": -1}, {"elapsed_ms": True}, {"elapsed_ms": float("inf")},
+            {"policy_version": "v2"}, {"policy_version": 0}, {"policy_version": 2**53},
+            {"trigger_reason": "Raw launch prompt."}, {"transition_reason": "x" * 65},
+            {"test_outcome": True}, {"review_outcome": "maybe"},
+            {"usage_sources": {"output_tokens": "runtime"}},
+            {"usage": {"output_tokens": 0}, "usage_sources": {"output_tokens": "provider output"}},
+        ]
         for value in ("[", "not_json", '[1]', json.dumps([assignment, assignment]),
                       json.dumps([dict(assignment, actual_model="unknown")]),
                       json.dumps([dict(assignment, selected_tier="T6")]),
                       json.dumps([dict(assignment, mapping_tier="T5", base_tier="T5", selected_tier="T5")]),
                       json.dumps([dict(assignment, mapping_tier=None)]),
                       json.dumps([dict(assignment, retry_of="missing")]),
-                      json.dumps([dict(assignment, usage={"cost_usd": -1})])):
+                      json.dumps([dict(assignment, usage={"cost_usd": -1})]),
+                      *(json.dumps([dict(assignment, **fields)]) for fields in invalid_telemetry)):
             with self.subTest(value=value):
                 self.write("bad.md", "---\nticket: AO-model\nmodel_assignments: " + value + "\n---\n")
                 with self.assertRaisesRegex(ValueError, "Reports/2026/10/bad.md"):

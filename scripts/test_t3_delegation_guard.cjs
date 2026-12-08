@@ -199,3 +199,33 @@ test('delegate_task requires first-line metadata and uses only the supplied runt
   assert.throws(() => validateT3ToolInput(toolInput({request}, {...luna, options: {}}), capabilities()), /exact providerInstanceId, model and options/);
   assert.throws(() => validateT3ToolInput(toolInput({request}, {...luna, driverKind: 'codex'}), capabilities()), /exact providerInstanceId, model and options/);
 });
+
+test('version 2 enforces the highest ranked exact target, server permissions and explicit transmission scope', () => {
+  const routing = {policyVersion: 2, role: 'TestExecutor', allowedProviderInstanceIds: ['codex-main', 'claude-team']};
+  const request = {taskType: 'run_tests', routing};
+  const caps = capabilities();
+  const {resolveT3Selection} = require('./t3-model-selection.cjs');
+  const [first, second] = resolveT3Selection(request, caps).candidates;
+  const run = (metadata, chosen = first.target) => validateT3ToolInput(toolInput(metadata, chosen), caps);
+  assert.deepEqual(run({request}).target, first.target);
+  assert.throws(() => run({request}, second.target), /first ranked/);
+  assert.throws(() => run({request, fallback: {tier: 'T1', reason: 'free form'}}, second.target), /first ranked/);
+  assert.throws(() => run({request: {...request, routing: {...routing, allowedProviderInstanceIds: undefined}}}), /explicit allowed/);
+  assert.throws(() => run({request: {...request, routing: {...routing, allowedProviderInstanceIds: []}}}), /No eligible/);
+  const attempts = [{tier: first.tier, target: first.target, reason: 'unavailable', executionState: 'before_start',
+    evidence: 'The provider refused the call during startup.'}];
+  const retried = {...request, routing: {...routing, attempts}};
+  assert.deepEqual(run({request: retried}, second.target).target, second.target);
+  assert.throws(() => run({request: retried}, first.target), /exact providerInstanceId/);
+  caps.providers.find(provider => provider.providerInstanceId === second.target.providerInstanceId).canRunChildTask = false;
+  assert.throws(() => run({request: retried}, second.target), /No eligible/);
+});
+
+test('version 2 cannot use the implementing model on review or bypass review checks with a host role', () => {
+  const routing = {policyVersion: 2, role: 'Implementer', allowedProviderInstanceIds: ['codex-main']};
+  const request = {taskType: 'general_function', routing, avoidModels: []};
+  const medium = {...sol, options: {reasoningEffort: 'medium'}};
+  assert.throws(() => validate({request, role: 'review', target: medium}), /review routing role/);
+  const review = {...request, taskType: 'general_code_review', avoidModels: [medium.model]};
+  assert.throws(() => validate({request: review, role: 'review', target: medium}), /implementing_model/);
+});

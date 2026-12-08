@@ -1,10 +1,179 @@
 const fs = require('node:fs');
+const {createHash} = require('node:crypto');
+const {isDeepStrictEqual} = require('node:util');
 const {classifySelection, resolveProfiles} = require('./model-selection.cjs');
 const {tiers} = require('../references/model-policy.json');
 
 const NO_REASONING = '__t3_no_reasoning_option__';
 const nonEmpty = value => typeof value === 'string' && value.trim().length > 0;
 const driverKinds = ['codex', 'claudeAgent', 'antigravity'];
+const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+const hasOnly = (value, fields) => object(value) && Object.keys(value).every(key => fields.includes(key));
+const workTiers = {XS: 'T1', S: 'T2', M: 'T3', L: 'T4', XL: 'T5'};
+const reviewTypes = ['general_code_review', 'deep_important_code_review'];
+
+function targetOf(profile) {
+  const {providerInstanceId, model, reasoning} = profile;
+  return {providerInstanceId, model, options: reasoning ? {[reasoning.id]: reasoning.value} : {}};
+}
+
+function blockedByAttempt(target, attempt) {
+  if (attempt.target.providerInstanceId !== target.providerInstanceId) return false;
+  if (attempt.reason === 'unavailable') return true;
+  if (attempt.reason === 'quota') return attempt.target.model === target.model;
+  return isDeepStrictEqual(target, attempt.target);
+}
+
+function validateAttempts(request, selection, policy, profiles, providers) {
+  const {attempts = []} = request.routing;
+  if (!Array.isArray(attempts) || attempts.length >= policy.maxAttempts) {
+    throw new Error('Routing attempt limit reached or invalid history. Stop and report the attempts.');
+  }
+  const {promotion, userOverride} = selection;
+  let promoted = false;
+  for (const [i, attempt] of attempts.entries()) {
+    if (!hasOnly(attempt, ['tier', 'target', 'reason', 'executionState', 'evidence']) ||
+        !nonEmpty(attempt.evidence) || !hasOnly(attempt.target, ['model', 'options', 'providerInstanceId']) ||
+        !nonEmpty(attempt.target.providerInstanceId)) {
+      throw new Error('Each routing attempt requires its tier, exact target, outcome, executionState and evidence.');
+    }
+    const {target, tier, reason, executionState} = attempt;
+    const provider = providers.find(p => p.providerInstanceId === target.providerInstanceId);
+    const knownProfile = profiles.some(profile => profile.tier === tier &&
+      (!provider || provider.driverKind === profile.driverKind) &&
+      isDeepStrictEqual(targetOf({...profile, providerInstanceId: target.providerInstanceId}), target));
+    if (!knownProfile || (request.providerInstanceId && request.providerInstanceId !== target.providerInstanceId) ||
+        (userOverride?.model && userOverride.model !== target.model) ||
+        (userOverride?.reasoning_effort && !Object.values(target.options).includes(userOverride.reasoning_effort)) ||
+        (userOverride?.tier && userOverride.tier !== tier && !promotion)) {
+      throw new Error('Routing attempt must identify an assessed exact target consistent with the request.');
+    }
+    if (attempts.slice(0, i).some(previous => blockedByAttempt(target, previous))) {
+      throw new Error('Routing attempt repeats a previously excluded target.');
+    }
+    if (!(['quota', 'unavailable', 'runtime_unsupported'].includes(reason) && executionState === 'before_start') &&
+        !(reason === 'insufficient_result' && executionState === 'completed')) {
+      throw new Error('Stop routing after a denial, partial or unknown execution, or unsupported failure outcome.');
+    }
+    const nextTier = attempts[i + 1]?.tier ?? (promotion ? promotion.tier : tier);
+    if (nextTier !== tier) {
+      if (promoted || !promotion || reason !== 'insufficient_result' || promotion.previousTier !== tier ||
+          promotion.tier !== nextTier || Number(nextTier.slice(1)) !== Number(tier.slice(1)) + 1) {
+        throw new Error('A routing tier change requires a completed insufficient result and evidenced one-tier promotion.');
+      }
+      promoted = true;
+    }
+  }
+  if (promotion && !promoted) throw new Error('Routing promotion requires a matching completed prior attempt.');
+  const firstTier = attempts[0]?.tier;
+  if (firstTier && !promotion) {
+    const {model, tier, reasoning_effort} = userOverride ?? {};
+    if (tier || !model) {
+      if (firstTier !== selection.selectedTier) throw new Error('Routing retry must preserve the classified tier.');
+    } else if (!reasoning_effort && Number(firstTier.slice(1)) < Number(selection.selectedTier.slice(1))) {
+      throw new Error('Routing retry cannot lower the model-only override below the classified tier.');
+    }
+  }
+  return attempts;
+}
+
+function prepareRouting(request, selection, policy, profiles, providers) {
+  const routing = request.routing;
+  if (!hasOnly(routing, ['policyVersion', 'role', 'workSize', 'allowedProviderInstanceIds',
+    'implementationProviderInstanceIds', 'providerSignals', 'attempts']) || routing.policyVersion !== 2 ||
+    policy?.policyVersion !== routing.policyVersion || !nonEmpty(routing.role) || !Object.hasOwn(policy.roles, routing.role) ||
+    (routing.workSize !== undefined && (!nonEmpty(routing.workSize) || !Object.hasOwn(workTiers, routing.workSize)))) {
+    throw new Error('Invalid routing policyVersion, AI Office role, workSize or routing field.');
+  }
+  if (request.retryTier !== undefined || request.excludedProviderInstanceIds !== undefined) {
+    throw new Error('Use routing.attempts for version 2 retries.');
+  }
+  const {role, allowedProviderInstanceIds, implementationProviderInstanceIds = [], providerSignals = []} = routing;
+  if (!Array.isArray(allowedProviderInstanceIds)) {
+    throw new Error('Routing requires an explicit allowedProviderInstanceIds list within the authorized data scope.');
+  }
+  for (const list of [allowedProviderInstanceIds, implementationProviderInstanceIds]) {
+    if (list !== undefined && (!Array.isArray(list) || !list.every(nonEmpty) || list.length !== new Set(list).size)) {
+      throw new Error('Routing instance lists require distinct non-empty provider IDs.');
+    }
+  }
+  const signals = new Map();
+  if (!Array.isArray(providerSignals)) throw new Error('providerSignals must be an array.');
+  for (const signal of providerSignals) {
+    if (!hasOnly(signal, ['providerInstanceId', 'remainingQuotaPercent', 'loadPercent', 'evidence']) ||
+        !nonEmpty(signal.providerInstanceId) || !nonEmpty(signal.evidence) || signals.has(signal.providerInstanceId)) {
+      throw new Error('Provider signals require a distinct instance and observation evidence.');
+    }
+    const percentages = [signal.remainingQuotaPercent, signal.loadPercent].filter(value => value !== undefined);
+    if (!percentages.length || !percentages.every(value => Number.isFinite(value) && value >= 0 && value <= 100)) {
+      throw new Error('Provider signals require observed percentages from 0 to 100.');
+    }
+    signals.set(signal.providerInstanceId, signal);
+  }
+  const review = ['Reviewer', 'QA'].includes(role) || [...selection.taskTypes, selection.similarTaskType]
+    .some(type => reviewTypes.includes(type));
+  if (review && !Array.isArray(request.avoidModels)) throw new Error('Review routing requires request.avoidModels.');
+  if (review && routing.workSize === 'XL' && routing.implementationProviderInstanceIds === undefined) {
+    throw new Error('XL review requires implementationProviderInstanceIds, or [] if none are known.');
+  }
+  const implementingDrivers = new Set(profiles.filter(profile => request.avoidModels?.includes(profile.model))
+    .map(profile => profile.driverKind));
+  for (const provider of providers) {
+    if (implementationProviderInstanceIds.includes(provider.providerInstanceId)) implementingDrivers.add(provider.driverKind);
+  }
+  const attempts = validateAttempts(request, selection, policy, profiles, providers);
+  return {role, review, attempts, signals, implementingDrivers, implementationProviderInstanceIds,
+    allowedProviderInstanceIds, workSize: routing.workSize ?? null};
+}
+
+function routingExclusion(profile, routing, avoided) {
+  const {providerInstanceId, model} = profile;
+  if (!routing.allowedProviderInstanceIds.includes(providerInstanceId)) {
+    return 'provider_not_allowed';
+  }
+  if (routing.review && avoided.has(model)) return 'implementing_model';
+  if (routing.review && routing.workSize === 'XL' && routing.implementationProviderInstanceIds.includes(providerInstanceId)) {
+    return 'implementing_instance';
+  }
+  if (routing.signals.get(providerInstanceId)?.remainingQuotaPercent === 0) return 'quota_exhausted';
+  const prior = routing.attempts.find(attempt => blockedByAttempt(targetOf(profile), attempt));
+  if (prior) return 'prior_' + prior.reason;
+}
+
+function rankCandidates(candidates, selection, routing, policy) {
+  const family = policy.roles[routing.role];
+  const weights = {...policy.weights, ...policy.familyWeights[family],
+    ...policy.taskWeights[selection.similarTaskType ?? selection.taskType]};
+  if (!Object.values(weights).every(weight => Number.isFinite(weight) && weight >= 0)) {
+    throw new Error('Routing weights must be finite and non-negative.');
+  }
+  const xlReview = routing.review && routing.workSize === 'XL';
+  const taskKey = [policy.policyVersion, routing.role, [...selection.taskTypes].sort()];
+  const ranked = candidates.map(profile => {
+    const {providerInstanceId, driverKind, model, tier, rationale} = profile;
+    const signal = routing.signals.get(providerInstanceId);
+    const independent = routing.implementingDrivers.size > 0 && !routing.implementingDrivers.has(driverKind);
+    const ratings = policy.modelRatings[model];
+    const scoreBreakdown = {
+      taskFit: profile.preferred ? weights.taskFit : 0,
+      roleFit: policy.modelFits[model]?.includes(family) ? weights.roleFit : 0,
+      quota: Math.round(weights.quota * ((signal?.remainingQuotaPercent ?? 50) - 50) / 50),
+      load: Math.round(weights.load * (50 - (signal?.loadPercent ?? 50)) / 50),
+      independence: routing.review && independent ? weights.independence : 0,
+    };
+    for (const axis of ['context', 'toolUse', 'speed', 'efficiency']) {
+      if (![1, 2, 3].includes(ratings?.[axis])) throw new Error('Missing ordinal ' + axis + ' rating for ' + model);
+      scoreBreakdown[axis] = Math.round(weights[axis] * ratings[axis] / 3);
+    }
+    const score = Object.values(scoreBreakdown).reduce((sum, value) => sum + value, 0);
+    const target = targetOf(profile);
+    const tie = createHash('sha256').update(JSON.stringify([...taskKey, target])).digest('hex');
+    return {tier, target, rationale, driverKind, score, scoreBreakdown, tie, independent};
+  });
+  ranked.sort((a, b) => (xlReview ? Number(b.independent) - Number(a.independent) : 0) ||
+    b.score - a.score || (a.tie < b.tie ? -1 : a.tie > b.tie ? 1 : 0));
+  return ranked.map(({tie, independent, ...candidate}) => candidate);
+}
 
 function supportsProfile(models, profile) {
   const model = models.find(item => item?.id === profile.model);
@@ -58,6 +227,8 @@ function resolveT3Selection(request, capabilities, policy = require('./t3-model-
   const providers = capabilities.providers.filter(provider => nonEmpty(provider?.providerInstanceId));
   const providerIds = providers.map(provider => provider.providerInstanceId);
   if (new Set(providerIds).size !== providerIds.length) throw new Error('Duplicate T3 provider instance ID');
+  const routing = request.routing === undefined ? null :
+    prepareRouting(request, selection, policy.routing, profiles, providers);
 
   const providerProfiles = [];
   const advertisedDrivers = new Set();
@@ -73,9 +244,11 @@ function resolveT3Selection(request, capabilities, policy = require('./t3-model-
     advertisedDrivers.add(provider.driverKind);
     for (const profile of profiles) {
       if (profile.driverKind !== provider.driverKind) continue;
-      const exclusionReason = !executable ? 'provider_unavailable'
+      let exclusionReason = !executable ? 'provider_unavailable'
         : !supportsProfile(provider.models, profile) ? 'runtime_unsupported' : undefined;
-      providerProfiles.push({...profile, providerInstanceId: instanceId, inherited, exclusionReason});
+      const instanceProfile = {...profile, providerInstanceId: instanceId, inherited};
+      if (routing && !exclusionReason) exclusionReason = routingExclusion(instanceProfile, routing, avoided);
+      providerProfiles.push({...instanceProfile, exclusionReason});
     }
   }
   for (const profile of profiles) {
@@ -83,7 +256,24 @@ function resolveT3Selection(request, capabilities, policy = require('./t3-model-
     providerProfiles.push({...profile, exclusionReason: 'provider_unavailable'});
   }
 
-  const {candidates, ...result} = resolveProfiles(selection, providerProfiles, retryTier);
+  const retainedTier = routing?.attempts.at(-1)?.tier;
+  const {candidates, ...result} = resolveProfiles(selection, providerProfiles,
+    routing ? selection.promotion?.tier ?? retainedTier : retryTier);
+  if (routing) {
+    const {role, workSize, attempts} = routing;
+    const ranked = rankCandidates(candidates, selection, routing, policy.routing);
+    let reviewCoverage = null;
+    if (routing.review && workSize === 'XL') {
+      if (!ranked.length) reviewCoverage = 'no_eligible_target';
+      else if (!routing.implementingDrivers.size) reviewCoverage = 'implementation_family_unknown';
+      else reviewCoverage = routing.implementingDrivers.has(ranked[0].driverKind) ? 'same_family_only' : 'independent_family';
+    }
+    return {...result,
+      routing: {policyVersion: policy.routing.policyVersion, role, workSize, workTier: workTiers[workSize] ?? null,
+        attempts, reviewCoverage},
+      candidates: ranked,
+    };
+  }
   candidates.sort((left, right) => avoided.has(left.model) - avoided.has(right.model) ||
     right.preferred - left.preferred ||
     left.priority - right.priority || right.inherited - left.inherited);

@@ -38,6 +38,8 @@ Plan Mode 최종 계획은 `<proposed_plan>` 안의 `AI OFFICE · WORK ORDER`로
 
 기록 가치가 있는 요청은 같은 티켓으로 후속 작업을 연결합니다. 동시 발급 가능성이 있으면 전체 UUID, 직렬 발급과 배타적 예약이 가능한 환경에서만 순번을 사용합니다. [업무 티켓 규칙](SKILL.md#업무-티켓)을 따릅니다.
 
+T3 Code의 새 배정에는 라우팅 정책 v2를 사용합니다. 전체 업무의 XS–XL 분류로 계획과 검증 범위를 정한 뒤, 각 배정의 실제 작업 유형에 따라 T1–T5 계층을 선택합니다. 가드는 승인 범위에 맞는 Codex·Claude·기존 Antigravity 인스턴스에서 현재 1순위 대상을 검증합니다. 제공자 제한, XL 독립 리뷰와 최대 세 번의 안전한 시도 조건은 [T3 Code 배정 절차](references/model-selection.md#t3-code-배정)를 따릅니다.
+
 ## 업무 채팅 보고
 
 제목·보고자·발급된 Ticket을 표시하고 결과부터 전달합니다. 작은 작업은 **결과·변경 / 검증·제한 / 상태·후속 조치** 세 묶음, 복잡한 작업은 상세 양식을 사용합니다. 필수 정보와 담당자 식별·모델 표시 규칙은 [SKILL.md](SKILL.md#공통-응답문서-스타일), 작성 예시는 [templates.md](references/templates.md)가 원본입니다. 모든 착수·진행·최종 응답에 보고 양식을 항상 적용하며 일반 질의응답·아이디어·확인도 제목·보고자와 핵심 답변을 짧게 담습니다. 상위 지침과 사용자 명시 출력 제약을 우선하고 티켓·파일 저장 대상은 기존 규칙을 유지합니다.
@@ -67,7 +69,11 @@ python scripts/generate_dashboard.py --workspace /path/to/workspace --timezone A
 
 Report·INDEX·필요한 Decision 저장 뒤 실행합니다. `--date`는 스냅샷 기간의 기준일이고 기본값은 지정 timezone의 현재 날짜입니다. 해당 일·주·월 파일 하나씩을 갱신합니다. DB·서버·watcher·실시간 Agent 상태 수집은 추가하지 않습니다. 상세 규칙과 제한은 [Workspace 규칙](references/workspace.md), metadata 예시는 [템플릿](references/templates.md)을 따릅니다.
 
+T3 배정에 제공자 계열·난이도·정책 버전·시도 사유와 실제 관측한 시간·사용량·검증 결과를 기록하면 Dashboard에서 확인할 수 있습니다. 제공자 비중은 완료된 논리 배정을 기준으로 Codex 40%, Claude 35%, Google(기존 Antigravity) 25%를 관측 기준으로 삼습니다. 사용량과 제공자 비중을 비교할 때는 표본 범위·관측률·출처와 사용량 단위를 함께 봅니다. [배정 기록 규격](references/workspace.md#모델-배정-기록), [관측 비교 절차](references/model-selection.md#실행-확인과-비교)
+
 ## 변경 이력
+
+미출시 MINOR에서는 T3 Code 라우팅 v2, 승인된 제공자와 리뷰 독립성 필터, 확인된 실패에 대한 제한된 재시도, Report의 배정 관측값을 추가합니다. 기존 T3 요청과 이전 Report는 계속 읽습니다.
 
 1.0.1은 Codex V2에서 암호화되는 배정 메시지 대신 생성 인자의 평문 작업 이름에서 계층 정책을 확인합니다.
 
@@ -119,7 +125,7 @@ AI Office는 일을 수행하는 방식을 정합니다. 프로젝트 AGENTS.md�
 
 Claude Code와 Antigravity CLI에서 같은 Git checkout을 사용하려면 [설치 및 검증](references/portable-install.md)을 따릅니다.
 
-T3 Code에서 모델 선택을 서버에서 강제하려면 [가드가 연결된 Windows 로컬 웹 서버](references/model-selection.md#t3-code-배정)로 접속합니다.
+T3 Code는 [가드가 연결된 Windows 로컬 웹 서버](references/model-selection.md#t3-code-배정)로 접속합니다. 설치 checkout을 갱신한 뒤 같은 checkout에서 서버를 다시 시작하고, 활성 메시지와 v2 요청 허용·거절을 확인합니다. [테스트 가이드](references/testing.md#모델-선택-검증)
 
 새 PC의 로컬 사용자 Skill 발견 경로는 `~/.agents/skills`입니다. 설치본 자체를 원본 Git checkout으로 사용하여 설치본과 변경 원본을 하나로 둡니다. 다음 명령은 PowerShell 기준입니다.
 
@@ -232,6 +238,11 @@ ai-office/
 ├─ scripts/model-selection.cjs
 ├─ scripts/spawn-task-selection.cjs
 ├─ scripts/spawn-model-guard.cjs
+├─ scripts/start-t3-office.ps1
+├─ scripts/t3-office-preload.mjs
+├─ scripts/t3-delegation-guard.cjs
+├─ scripts/t3-model-policy.json
+├─ scripts/t3-model-selection.cjs
 ├─ scripts/test_model_selection.cjs
 ├─ scripts/test_spawn_model_guard.cjs
 ├─ scripts/generate_dashboard.py

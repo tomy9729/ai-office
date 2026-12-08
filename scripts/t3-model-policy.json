@@ -1,4 +1,45 @@
 {
+  "routing": {
+    "policyVersion": 2,
+    "maxAttempts": 3,
+    "weights": {"taskFit": 40, "roleFit": 16, "context": 4, "toolUse": 4, "speed": 4, "efficiency": 4, "quota": 12, "load": 8, "independence": 24},
+    "familyWeights": {
+      "planning": {"roleFit": 22, "context": 16, "toolUse": 4},
+      "implementation": {"roleFit": 24, "context": 8, "toolUse": 18},
+      "search": {"roleFit": 14, "context": 16, "speed": 14},
+      "analysis": {"roleFit": 20, "context": 20, "toolUse": 10},
+      "execution": {"roleFit": 8, "toolUse": 14, "speed": 16, "efficiency": 22},
+      "review": {"roleFit": 22, "context": 18, "independence": 32}
+    },
+    "taskWeights": {
+      "long_code_or_document_analysis": {"context": 28},
+      "task_dependency_analysis": {"context": 18, "toolUse": 16},
+      "run_tests": {"speed": 18, "efficiency": 24}
+    },
+    "roles": {
+      "Planner": "planning", "Questioner": "planning", "Explorer": "search", "Debugger": "implementation",
+      "Implementer": "implementation", "Reviewer": "review", "QA": "review", "Specialist": "analysis",
+      "TestPlanner": "planning", "TestExecutor": "execution"
+    },
+    "assessmentBasis": "Provisional ordinal routing estimates (1-3) based on existing assessed model placement and task rationales. Speed and efficiency are relative planning estimates, not measured latency or billed tokens.",
+    "modelRatings": {
+      "gpt-6-luna": {"context": 1, "toolUse": 2, "speed": 3, "efficiency": 3},
+      "claude-haiku-5-5": {"context": 1, "toolUse": 2, "speed": 3, "efficiency": 3},
+      "gemini-4-hydrogen": {"context": 2, "toolUse": 2, "speed": 3, "efficiency": 3},
+      "gpt-6.2-sol": {"context": 2, "toolUse": 3, "speed": 2, "efficiency": 2},
+      "claude-sonnet-5-5": {"context": 3, "toolUse": 2, "speed": 2, "efficiency": 2},
+      "claude-opus-5-5": {"context": 3, "toolUse": 3, "speed": 1, "efficiency": 1},
+      "gemini-4-carbon": {"context": 3, "toolUse": 2, "speed": 2, "efficiency": 2},
+      "gpt-6.2-astra": {"context": 3, "toolUse": 3, "speed": 1, "efficiency": 1},
+      "gemini-4-neon": {"context": 3, "toolUse": 2, "speed": 1, "efficiency": 1}
+    },
+    "modelFits": {
+      "gpt-6-luna": ["execution"], "claude-haiku-5-5": ["execution"], "gemini-4-hydrogen": ["execution", "search"],
+      "gpt-6.2-sol": ["implementation"], "claude-sonnet-5-5": ["planning", "review"],
+      "claude-opus-5-5": ["planning", "review"], "gemini-4-carbon": ["analysis"],
+      "gpt-6.2-astra": ["analysis", "implementation"], "gemini-4-neon": ["analysis"]
+    }
+  },
   "profiles": [
     {"driverKind": "codex", "model": "gpt-6-luna", "tier": "T1", "reasoning": {"id": "reasoningEffort", "value": "low"}, "rationale": "정해진 절차를 수행하면서 짧은 판단이 필요한 실행·수집"},
     {"driverKind": "claudeAgent", "model": "claude-haiku-5-5", "tier": "T1", "reasoning": {"id": "effort", "value": "low"}, "rationale": "짧은 판단이 필요한 정형 실행·수집"},

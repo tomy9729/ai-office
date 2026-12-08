@@ -32,6 +32,7 @@ FIXED_MODEL_TIERS = {
     for task_type in tasks
 }
 UNKNOWN_MODELS = ("unknown", "unknown model", "model unknown", "모델 미확정", "미확인 모델")
+TELEMETRY_ID = re.compile(r"[a-z][a-z0-9_-]{0,63}")
 
 
 def within(root, path):
@@ -158,6 +159,34 @@ def model_assignments(value, ticket):
                 raise ValueError(f"{field}.usage must contain named numeric measurements")
             for name, count in usage.items():
                 md_value(count, f"{field}.usage.{name}")
+        for key in ("provider_family", "trigger_reason", "transition_reason"):
+            item = assignment.get(key)
+            if item is not None and (not isinstance(item, str) or not TELEMETRY_ID.fullmatch(item)):
+                raise ValueError(f"{field}.{key} must be a short lowercase identifier")
+        for key, choices in (
+            ("difficulty", ("XS", "S", "M", "L", "XL")),
+            ("test_outcome", ("pass", "fail", "not_run", "unknown")),
+            ("review_outcome", ("pass", "fail", "not_run", "unknown")),
+        ):
+            item = assignment.get(key)
+            if item is not None and item not in choices:
+                raise ValueError(f"{field}.{key} must be one of {choices}")
+        elapsed = assignment.get("elapsed_ms")
+        if elapsed is not None:
+            if type(elapsed) not in (int, float):
+                raise ValueError(f"{field}.elapsed_ms must be a nonnegative finite number")
+            md_value(elapsed, f"{field}.elapsed_ms")
+        version = assignment.get("policy_version")
+        if version is not None and (type(version) is not int or not 1 <= version <= 2**53 - 1):
+            raise ValueError(f"{field}.policy_version must be a positive safe integer")
+        sources = assignment.get("usage_sources")
+        if sources is not None and (
+            not isinstance(sources, dict) or any(
+                name not in (usage or {}) or not isinstance(source, str) or not TELEMETRY_ID.fullmatch(source)
+                for name, source in sources.items()
+            )
+        ):
+            raise ValueError(f"{field}.usage_sources must map observed usage keys to short lowercase identifiers")
         seen.add(assignment_id)
         rows.append(dict(assignment, task_id=f"{ticket}/{assignment_id}", promotions=promotions))
     return rows

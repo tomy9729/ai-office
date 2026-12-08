@@ -79,7 +79,9 @@ User는 대표, Main은 요구사항 정의와 업무 조율자, Sub Agent는 �
 4. 배정 전에 [모델 선택 정책](references/model-selection.md)으로 후보를 확인하고 검증한 model·reasoning effort를 새 agent의 생성 인자로 지정합니다. 네이티브 `collaboration.spawn_agent`에서는 `task_name`에 정책 작업 유형을 전달하고 `fork_turns=none`을 명시합니다. 배정 사유와 작업 맥락은 배정 본문 및 해당 Report에 남깁니다. 후속 작업은 [Agent 실행과 종료](#agent-실행과-종료)를 따릅니다.
 5. 네이티브 위임에서 runtime이 custom-agent 선택을 제공하면 선택된 TOML을 사용합니다. 현재 collaboration.spawn_agent가 office-* agent_type을 제공하면 해당 값을 선택합니다. agent 선택 인자가 없거나 필요한 office-* 값이 지원되지 않는 runtime에서는 지원되는 일반 agent(예: default)에 원본 TOML의 developer_instructions와 task 조건을 메시지로 전달합니다. 현재 세션에 office-planner 또는 office-questioner agent_type이 없으면 이 fallback을 사용하며 설치 후 다음 세션에서 역할 발견을 확인합니다. Concept 형식을 적용할 수 없거나 위임 도구가 없으면 위임 제한을 보고합니다.
 
-   T3 Code에서 Codex, Claude Code, Antigravity 하위 배정은 [가드가 연결된 서버의 `delegate_task`](references/model-selection.md#t3-code-배정)를 사용합니다. 첫 호출 전에 `orchestrator_capabilities` 전체 응답을 확보하고, 새 배정마다 실제 작업 유형으로 선택기를 실행해 1순위 후보의 `target`을 그대로 전달합니다. `task` 첫 줄은 `AI Office delegation: {"request":{"taskType":"run_tests"}}` 형식으로 작성합니다. 정해진 테스트 집합 실행은 `run_tests`(T1)로 분류합니다. 리뷰의 `request.avoidModels`에는 알고 있는 구현 모델 ID를 넣고, 해당 모델을 모르면 `[]`를 넣습니다. 제공자 제한, 후보 건너뛰기, 재시도, 사용자 지정과 예외 분류는 정책의 근거 필드를 사용합니다. 다음 줄부터 원본 역할 TOML의 `developer_instructions`, 담당 범위와 완료 조건을 담고 `title`에 담당자 표시 제목을 지정합니다. 호스트 `role`은 Planner에 `design`, Questioner에 `research` 등 작업에 맞는 지원 값 또는 `general`을 사용합니다. Planner와 Questioner를 함께 배정하면 `mode: "async"`를 쓰고 먼저 완료 알림을 받은 결과부터 호스트 절차로 회수합니다. 가드가 새 배정을 현재 capability로 재검증합니다. 가드가 동작하지 않거나 필요한 도구나 적격 후보가 없으면 실행 제한을 보고합니다.
+   T3 Code의 새 배정은 [가드가 연결된 서버의 `delegate_task`](references/model-selection.md#t3-code-배정)와 라우팅 정책 v2를 사용합니다. 전체 업무를 XS–XL로 분류하고, 각 배정의 실제 `taskType`과 AI Office 직무를 별도로 정합니다. 정해진 테스트 집합 실행은 전체 업무의 크기와 관계없이 `run_tests`(T1)입니다. `orchestrator_capabilities` 전체 응답을 확보하고 데이터·도구·권한·승인·과금 조건을 충족하는 제공자 인스턴스를 `routing.allowedProviderInstanceIds`에 넣습니다. `task` 첫 줄의 `AI Office delegation: <JSON>`에는 실제 후보 조회에 사용한 요청과 근거를 담고, 선택기의 1순위 `target`을 그대로 전달합니다. 리뷰에는 확인한 구현 모델 ID를, XL 리뷰에는 구현 제공자 인스턴스도 전달합니다.
+
+   헤더 다음 줄부터 원본 역할 TOML의 `developer_instructions`와 배정에 필요한 최소 범위·완료 조건을 보냅니다. `title`에는 담당자 표시 제목을 지정합니다. 호스트 `role`은 Planner의 `design`, Questioner의 `research`처럼 지원되는 값을 사용하며 `request.routing.role`에는 AI Office 직무명을 씁니다. Planner와 Questioner를 함께 배정하면 `mode: "async"`를 쓰고 먼저 완료 알림을 받은 결과부터 회수합니다. 가드는 현재 capability로 새 배정을 재검증합니다. 가드가 활성화되지 않았거나 적격 후보·필요한 도구가 없으면 실행 제한을 보고합니다. 실행 전 확정 거절이나 완료된 결과의 결함은 [T3 재시도 절차](references/model-selection.md#실패-확인과-재시도)를 적용합니다.
 
 6. 각 할당은 **문제·완료 조건 / 담당 범위·작업 경계 / 보존할 동작 / 검증 방법과 기대 결과**의 네 묶음을 먼저 전달합니다. 기존 조사 중 후속 역할에 필요한 범위·근거·주의사항을 해당 묶음에 포함하고 티켓·업무 제목·표시 제목·요청 모델 등 작업별 식별 정보도 전달합니다. 역할·공통 보고 양식은 담당자가 접근 가능한 원본을 참조하고 접근할 수 없으면 필요한 내용을 메시지에 포함합니다. 여러 agent가 함께 작업하며 다른 사람의 변경을 되돌리지 않아야 한다는 제약을 유지합니다.
 7. 요구사항을 만족하는 최소 범위만 바꿉니다. 필수 제약과 구현 가이드를 구분하고 확인하지 않은 파일·API·타입을 지어내지 않습니다. 중요한 미확정 사항만 질문하며 독립적으로 진행할 수 있는 일은 계속합니다.
@@ -137,7 +139,7 @@ QA는 정적 분석, 모의 환경 실행, 실제 UI·API 실행 증거를 구�
 
 Main은 실제 spawn과 후속 배정 전에 [모델 선택 정책](references/model-selection.md)을 적용합니다. 역할·작업·최종 계층·모델과 effort 및 짧은 선택 사유를 기존 진행 보고에 담고 병렬 배정은 표로 묶을 수 있습니다. 실행 인자나 적격 후보를 확인할 수 없으면 제한을 보고합니다. 명시한 요청 모델과 독립 관측한 실행 모델을 기록에서 구분합니다.
 
-기록 대상 업무는 [Workspace 규격](references/workspace.md)에 따라 Report에 실제 배정별 모델 선택과 결과를 남깁니다. 큰 재작업은 관측한 원인과 기존 결과의 재사용 여부를 남깁니다.
+기록 대상 업무는 [Workspace 규격](references/workspace.md#모델-배정-기록)에 따라 실제 배정 시도와 관측값을 Report에 남깁니다. T3 Code에서는 최초 호출의 식별자와 재시도 연결을 유지하고, 호스트·제공자에서 확인한 실행 모델, 소요 시간, 단위가 명시된 사용량 및 검증 결과만 기록합니다. 큰 재작업은 관측한 원인과 기존 결과의 재사용 여부를 남깁니다.
 
 ## 문서 책임과 재사용 지식
 
@@ -146,7 +148,7 @@ Main은 실제 spawn과 후속 배정 전에 [모델 선택 정책](references/m
 | SKILL.md | 반드시 적용할 운영·역할 선택·위임·완료 규칙 |
 | references/model-policy.json | 작업 유형·계층 매핑과 예외 규칙 |
 | references/model-inventory.json | 런타임 지원 모델·effort와 계층 평가 |
-| scripts/t3-model-policy.json | T3 Code에서 사용할 제공자별 모델·effort와 계층 평가 |
+| scripts/t3-model-policy.json | T3 Code의 제공자별 모델·effort와 계층 평가 및 라우팅 점수 정책 |
 | README.md | 개요·설치·업데이트 안내 |
 | references/templates.md | 형식과 예시 |
 | references/workspace.md | 저장·metadata·집계 규격과 기록 재개 절차 |
@@ -171,7 +173,7 @@ Main은 실제 spawn과 후속 배정 전에 [모델 선택 정책](references/m
 - 적용 대상은 runtime의 Sub Agent 목록에 표시되는 실제 인스턴스 이름입니다. 표시 이름/title 인자가 있으면 위 형식을 직접 전달합니다. 메시지·보고에만 제목을 적고 목록에도 적용됐다고 보고하지 않습니다.
 - 현재 collaboration.spawn_agent의 task_name에는 `role_model_action_target__ao_<task_type>`을 기본으로 사용합니다. 복합 배정과 예외는 [정책의 task-name 명령](references/model-selection.md#후보-조회와-spawn-검증)을 사용합니다. 모델 부분은 선택한 실제 모델 ID를 ASCII 소문자·숫자·밑줄로 정규화해 사용합니다. 모델을 명시하거나 독립 확인하지 못했으면 모델 부분을 생략한 `role_action_target`을 사용합니다. action_target은 수행 내용과 대상이 드러나는 짧고 구체적인 영문 snake_case로 씁니다(예: `trace_login_api`, `fix_ap_tree`, `review_chart_diff`, `check_tree_selection`). 대상 없는 `verify`, `test` 같은 이름은 피합니다. 할당 메시지에는 원래 한국어·가운뎃점 제목을 병기하고 채팅 보고에는 담당 직무·업무 항목 안에 넣습니다. 예시는 [템플릿](references/templates.md)을 따릅니다.
 - 생성 전에 실제 Role과 표시 제목, 모델과 명시 요청값의 일치(요청이 없으면 독립적으로 확인된 모델과 비교하며 둘 다 없으면 모델 검사 생략)를 확인합니다. 네이티브 `collaboration.spawn_agent`에서는 모델 약칭과 `action_target`의 수행 내용과 대상도 확인합니다.
-- 네이티브 `collaboration.spawn_agent`로 생성한 직후 `collaboration.list_agents`의 `agent_name` 경로가 전달한 `task_name`을 포함하는지 확인합니다. 불일치하거나 확인하지 못하면 이름 적용 완료로 보고하지 않고 전달값·관측값·제한을 보고합니다.
+- 네이티브 `collaboration.spawn_agent`로 생성한 직후 `collaboration.list_agents`의 `agent_name` 경로가 전달한 task_name을 포함하는지 확인하며, 불일치하거나 확인하지 못하면 이름 적용 완료로 보고하지 않고 전달값·관측값·제한을 보고합니다.
 - 현재 list_agents의 agent_name은 task_name을 포함한 경로이며 메시지의 표시 제목과 별개입니다. 앱 UI가 이름을 변환할 수 있으므로 한국어·가운뎃점·소수점의 정확한 표시를 보장하지 않습니다. 생성 인자에 규칙을 적용한 사실과 정확한 UI 형식의 미확인·미지원 제한을 구분해 보고합니다.
 - 새로 생성하는 agent부터 적용합니다. 현재 도구에는 기존 인스턴스 이름 변경 API가 없으므로 없는 setter나 우회를 만들지 않습니다. 상위 chat의 set_thread_title을 Sub Agent 목록 이름 변경으로 사용하지 않습니다.
 
@@ -179,6 +181,7 @@ Main은 실제 spawn과 후속 배정 전에 [모델 선택 정책](references/m
 
 - agent는 배정된 결과와 실제 검증·제한을 Main에 보고하면 해당 task 실행을 끝냅니다. 새 작업을 스스로 찾거나 전체 Office 운영을 재시작하지 않습니다.
 - 후속 작업도 [모델 선택 정책](references/model-selection.md)을 적용합니다. 역할·담당 범위와 리뷰 독립성을 확인하고 기존 agent의 모델·effort가 새 작업 조건과 맞을 때 재사용합니다. 기존 설정이 불명확하거나 다른 조합이 필요하면 필요한 범위와 검증 근거를 전달해 새 agent를 생성합니다.
+- T3 Code에서 배정 호출이 접수되면 `taskId`를 보관하고 `task_status`와 사용할 수 있는 실행 증거로 상태와 결과를 확인합니다. 타임아웃이나 응답 유실도 먼저 기존 작업과 부작용을 확인한 뒤 [실패 확인과 재시도](references/model-selection.md#실패-확인과-재시도)의 경계를 적용합니다.
 - Main은 불필요해진 실행을 runtime이 제공하는 interrupt/stop으로 중단합니다. close 기능이 제공되면 완료 후 닫을 수 있지만 없는 종료 API를 만들거나 final 응답만으로 runtime agent가 제거되었다고 보고하지 않습니다.
 
 ## Core 변경과 Git 반영

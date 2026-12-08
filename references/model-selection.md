@@ -7,7 +7,7 @@
 1. 사용자가 요청한 전체 업무를 실제 배정 단위로 나눕니다. 각 단위가 수행할 작업을 정책의 `taskType`으로 분류합니다. 순수 실행·수집처럼 정해진 절차는 기존 역할·권한 규칙 안에서 결정론적 도구나 스크립트로 처리할 수 있는지 먼저 봅니다.
 2. 여러 유형을 나눠 맡기는 것이 기본입니다. 분리 비용이 더 크거나 문맥을 유지해야 하는 배정은 실제 포함되는 `taskTypes`와 `compositeReason`에 `split_overhead` 또는 `context_continuity`를 적습니다. 각 유형을 판정한 결과 중 가장 높은 계층을 사용하고 구체적인 사유를 기록합니다. 파일 수·소요 시간·역할명·프로젝트 전체 난이도는 분류의 보조 정보입니다.
 3. 사용자 지정 → 명시된 고위험 정책 → 고정 매핑 → 복합 작업 규칙 → 유사 유형 → T3 기본값 순으로 적용합니다. 정책에 이미 있는 유형을 사용하며, 미등록 유형이 실제로 유사한 경우 `similarTaskType`으로 연결합니다. 유사 유형도 없는 T3 기본값과 해당 미등록 유형을 기록합니다.
-4. `candidates` 출력에서 해당 계층의 모델과 프로필에 필요한 effort를 확인합니다. 현재 세션의 도구가 요청값을 전달할 수 있고 계정에서 사용할 근거가 있는 후보 중 실제 입력·코딩·추론·도구 요구와 예상 비용을 고려해 선택합니다. 조건에 맞는 후보가 없으면 재분류·승급 근거 또는 실행 제한을 확인합니다. 지원 정보가 모자라면 다른 계층으로 조용히 배정하거나 부모 모델로 상속하지 않습니다.
+4. `candidates` 출력에서 해당 계층의 모델과 프로필에 필요한 effort를 확인합니다. [T3 Code의 새 배정](#t3-code-배정)은 가드가 검증하는 라우팅 v2의 1순위 대상을 사용합니다. 네이티브 배정은 현재 세션에서 요청·실행이 가능한 후보 중 실제 입력·코딩·추론·도구 요구와 예상 비용을 고려해 선택합니다. 조건에 맞는 후보가 없으면 재분류·승급 근거 또는 실행 제한을 확인합니다. 지원 정보가 모자라면 다른 계층으로 조용히 배정하거나 부모 모델로 상속하지 않습니다.
 5. 위임 전 짧은 선택 사유를 기존 보고에 포함하고 배정 결과를 검증합니다. 기록 대상 업무는 Task ID, 역할, 매핑·판정 계층과 모델 요청값, 확인한 실행값·결과를 [Workspace 규격](workspace.md)에 저장합니다. 사용량은 실제 확인값이 있을 때만 기록합니다. 선택 품질은 작업 유형의 매핑 준수율과 예외 근거로 확인합니다.
 
 사용자 지정은 `userOverride`의 `tier`, `model`, `reasoning_effort`에 실제 요청된 값만 넣습니다. 모델 단독 지정은 유효 작업 계층 이상에서 해당 모델이 지원하는 가장 낮은 계층을 선택하며, 그 계층에 매핑된 effort가 여러 개면 모두 후보가 될 수 있습니다. 명시적으로 `tier` 또는 `reasoning_effort`를 지정한 경우에는 작업 계층보다 낮은 조합도 요청할 수 있습니다. 지원 목록에만 있는 조합은 평가를 마친 뒤 사용할 수 있습니다. 계층도 지정했다면 둘을 충족하는 프로필을 사용합니다. 정책에 포함된 고위험 작업을 발견하면 `risk: { taskType, evidence }`에 해당 ID와 구체적인 관측 근거를 남깁니다. T5가 포함되는 이유가 단순히 보안이나 중요성이라는 표현뿐이라면 실제 작업 범위와 유형을 먼저 확인합니다.
@@ -40,57 +40,79 @@ Windows에서 설치된 T3 Code 0.1.13 데스크톱과 기존 서버를 정상 �
 
 가드는 이 Windows 로컬 웹 서버의 `delegate_task`에 적용됩니다. 기본 바로가기로 연 데스크톱 서버에는 preload가 로드되지 않습니다. 원격 배정은 가드 서버에서 거절됩니다. 정책 변경을 반영하려면 후보 조회에 사용하는 체크아웃에서 서버를 다시 시작합니다.
 
-코드 리뷰와 `role: "review"` 배정의 `request.avoidModels`에는 알고 있는 구현 모델 ID를 넣습니다. 사람이 작성했거나 구현 모델을 확인할 수 없으면 `[]`를 명시합니다. 배열에 있는 모델은 다른 후보 뒤로 정렬되며, 다른 후보가 없으면 사용할 수 있습니다. 같은 계층 안의 작업 유형·정책 순서는 이 정렬 뒤에 적용합니다.
+#### 업무 난이도와 개별 배정
 
-T3 Code에서 Codex, Claude Code, Antigravity에 배정할 때는 호스트의 `delegate_task`를 사용합니다. Main은 `orchestrator_capabilities`의 전체 응답과 실제 작업의 분류 요청을 Node.js 선택기에 전달합니다. 정해진 테스트 집합 실행은 `run_tests`(T1)입니다. 표준 입력용 JSON의 `request`에는 요청 객체(예: `{"taskType":"run_tests"}`), `capabilities`에는 전체 응답을 넣습니다.
+Main은 전체 업무의 영향, 불확실성, 실패 위험과 필요한 역할을 살펴 T3 라우팅의 `workSize`를 정합니다. 이 값은 계획 기준 계층인 `routing.workTier`로 표시됩니다. Plan과 Report의 공수용 Size는 기존 S/M/L로 작성합니다.
+
+| T3 업무 난이도 | 계획 기준 계층 | 배정 기준 |
+| --- | --- | --- |
+| XS | T1 | 정해진 절차는 역할·권한 범위에서 명령이나 스크립트를 먼저 검토하고 필요한 경우 경량 담당자 한 명을 배정 |
+| S | T2 | 범위와 방법이 정해진 조사·변경을 담당자 한 명 중심으로 배정 |
+| M | T3 | 필요한 계획과 표준 구현을 진행하고 독립 리뷰를 구성 |
+| L | T4 | 복합 설계·구현, 독립 리뷰와 위험에 맞는 실행 검증을 구성 |
+| XL | T5 | 핵심 설계나 광범위한 영향을 다루고, 승인 범위에서 구현과 리뷰를 다른 제공자에 배정 |
+
+개별 배정의 계층은 실제 `taskType`과 기존 예외 정책으로 결정합니다. XL 업무의 정해진 테스트 실행은 `run_tests`(T1)이고, 작은 업무에서도 등록된 고위험 작업 유형이 확인되면 해당 계층을 적용합니다. Planner와 Questioner도 각각 맡은 유형으로 선택합니다. 예를 들어 `simple_execution_plan`은 T2, `implementation_plan`과 `requirements_gap_review`는 T3, `complex_requirements_analysis`와 `detailed_feature_design`은 T4, `wide_change_strategy`와 `complex_requirement_conflict_resolution`은 T5입니다.
+
+#### 후보 조회와 요청 헤더
+
+Main은 새 배정과 재시도마다 `orchestrator_capabilities`의 전체 응답을 확보합니다. 작업 데이터에 허용된 Codex, Claude 또는 기존 Antigravity 인스턴스 중 사용자 지정, 프로젝트의 데이터 취급 조건, 필요한 도구와 권한, 기존 승인·과금 조건을 충족하는 인스턴스 ID를 필수 필드인 `request.routing.allowedProviderInstanceIds`에 담습니다. 허용된 인스턴스가 없으면 `[]`를 넣고 실행 제한을 보고합니다. 교차 제공자 배정과 재시도에도 같은 조건을 적용합니다. Capability는 기술적으로 실행 가능한 조합을 보여 주며, 실제 계정 권한과 데이터 전송 허용 범위는 Main이 확인합니다.
+
+표준 입력용 JSON의 `request`에는 후보 조회 요청을, `capabilities`에는 전체 응답을 넣습니다. `request`에는 `taskType`, `routing.policyVersion: 2`, `routing.role`과 Main이 정한 `routing.workSize`를 넣습니다. `routing.role`에는 `Implementer`, `Reviewer`, `TestExecutor`처럼 실제 AI Office 직무명을 사용합니다.
 
 ```sh
 node scripts/t3-model-selection.cjs -
 ```
 
-위 명령은 표준 입력에서 JSON 하나를 읽습니다. 셸별 입력 전달 방식 대신 파일 두 개를 직접 전달할 수 있습니다. `request.json`은 요청 객체, `capabilities.json`은 전체 capability 응답입니다.
+별도 파일로 전달할 때 `request.json`은 요청 객체, `capabilities.json`은 전체 capability 응답입니다.
 
 ```sh
 node scripts/t3-model-selection.cjs request.json capabilities.json
 ```
 
-기본 후보 조회는 모든 적격 제공자를 대상으로 합니다. Main은 작업 권한·데이터 범위·승인·과금 조건을 확인하고 정렬된 `candidates`의 1순위 모델에게 맡깁니다. 선택한 후보의 `target` 객체 전체를 `delegate_task`에 그대로 전달합니다. `task` 첫 줄에는 다음 형식의 JSON에 후보 조회에 사용한 `request`를 넣고, 다음 줄부터 [작업 운영](../SKILL.md#작업-운영)의 원본 역할 지침과 업무 조건을 전달합니다.
+`candidates`의 첫 후보에서 `target` 전체를 `delegate_task`에 그대로 전달합니다. `tier`, `driverKind`, `rationale`, `score`와 `scoreBreakdown`으로 선택 이유를 확인합니다. `task`의 첫 줄에는 `AI Office delegation: `에 이어 후보 조회에 쓴 `request`를 한 줄 JSON으로 넣습니다. 아래의 `approved-instance`는 현재 응답에서 확인한 인스턴스 ID로 바꿉니다.
 
 ```text
-AI Office delegation: {"request":{"taskType":"run_tests"}}
+AI Office delegation: {"request":{"taskType":"run_tests","routing":{"policyVersion":2,"role":"TestExecutor","workSize":"M","allowedProviderInstanceIds":["approved-instance"]}}}
 ```
 
-- 사용자가 제공자를 지정했거나 필요한 도구가 특정 제공자에서만 동작하면 `request.providerInstanceId`와 최상위 `providerRestriction`을 함께 넣습니다. `providerRestriction`에는 `kind`(`user_requested` 또는 `provider_required_tool`)와 `evidence`를 넣고, `provider_required_tool`이면 `tool`을 추가합니다.
-- 같은 계층의 우선 후보를 건너뛰거나 쿼터 거절 뒤 재시도할 때는 최상위 `fallback`에 선택한 후보의 `tier`와 구체적인 `reason`을 넣고 이유를 보고합니다.
-- 실제 사용자 모델·effort·계층은 `request.userOverride`에 지정값과 `evidence`를 넣습니다. `compositeReason`을 쓰면 `request.compositeEvidence`를, 복합 근거 없이 미등록 유형을 쓰면 `request.unregisteredTaskEvidence`를 넣습니다. 이전 계층이 이전 작업 유형의 고정 계층과 다르면 `request.promotion.previousTierEvidence`를 넣습니다.
+- 다음 줄부터 [작업 운영](../SKILL.md#작업-운영)의 원본 역할 지침과 배정 범위·완료 조건을 보냅니다. 작업에 필요한 파일·revision·검증 근거는 최소 범위로 전달하며 자격 증명이나 접근이 제한된 자료는 헤더와 본문에서 제외합니다. 교차 제공자 재시도에는 새 인스턴스의 허용 범위에서 사용할 수 있는 근거만 다시 전달합니다.
+- 사용자가 제공자를 지정했거나 필요한 도구가 특정 제공자에서만 동작하면 후보 조회의 `request.providerInstanceId`와 헤더의 최상위 `providerRestriction`을 함께 사용합니다. `providerRestriction`에는 `kind`(`user_requested` 또는 `provider_required_tool`)와 `evidence`를 넣고, `provider_required_tool`이면 `tool`을 추가합니다.
+- 사용자 지정은 `request.userOverride`에 지정값과 `evidence`를 넣습니다. `compositeReason`을 쓰면 `request.compositeEvidence`를, 복합 근거 없이 미등록 유형을 쓰면 `request.unregisteredTaskEvidence`를 넣습니다. 이전 계층이 이전 작업 유형의 고정 계층과 다르면 `request.promotion.previousTierEvidence`를 넣습니다.
+- 리뷰에는 `request.avoidModels`로 확인한 구현 모델 ID를 전달합니다. 사람이 작성했거나 모델을 확인할 수 없으면 `[]`를 넣습니다. XL 리뷰에는 `request.routing.implementationProviderInstanceIds`로 확인한 구현 인스턴스 ID를 함께 전달하고 모르면 `[]`를 넣습니다. Reviewer와 QA에 리뷰 조건을 적용합니다.
 
-서버는 새 위임마다 호출자의 현재 capability로 CLI와 같은 선택기를 실행합니다. 정책 요청 누락, 부적격 대상, 근거 없이 건너뛴 후보, 실제로 해석된 제공자·모델·추론 옵션의 불일치는 배정 전에 거절됩니다. 이미 접수한 동일 요청은 T3 자체의 재요청 처리 경로를 따릅니다. Main은 분류와 사용자 지정·도구 제약·쿼터 오류 등 예외 근거의 사실성을 확인합니다.
+가드는 새 위임마다 현재 capability로 같은 선택기를 실행해서 첫 후보만 허용하고, T3가 해석한 제공자·모델·추론 옵션이 선택값과 일치하는지 확인합니다. 후보가 사라졌거나 가드가 거절하면 `exclusions`와 오류를 확인합니다. 적격 후보가 없거나 실행 경계를 확정할 수 없으면 제한을 보고합니다. 이미 접수한 동일 요청은 T3 자체의 재요청 처리 경로를 따릅니다.
 
-[T3 Code 모델 정책](../scripts/t3-model-policy.json)의 각 프로필은 제공자 종류, 모델 ID, 계층, 근거와 필요한 경우 추론 옵션을 선언합니다. 같은 계층에서 `taskTypes`에 실제 작업 유형이 있는 프로필이 우선하며, 그다음 정책 배열 순서를 따릅니다. 동일 프로필을 여러 인스턴스가 지원하면 상속된 제공자, capability 응답 순서로 정렬합니다. `request.providerInstanceId`를 지정하면 해당 인스턴스만 대상으로 삼고, `userOverride`의 명시값도 그대로 제약으로 적용합니다. 런타임에 정확한 모델과 필요한 옵션 값이 있는 조합만 사용합니다.
+#### 적격 후보와 순위
 
-T1은 기존 역할·권한 규칙 안에서 명령이나 스크립트로 완료할 수 있는지 먼저 확인합니다. LLM이 필요한 T1과 제한된 T2는 경량 프로필을 사용합니다. T3는 일반 구현·분석·검증에 맞는 표준 모델을 사용하며, T4와 T5는 복합 구현·설계와 고난도 추론을 맡을 상위 프로필을 사용합니다. 같은 계층에서 LLM이 필요한 범위가 명확한 파일·심볼 조사는 Gemini, 일반 코드 리뷰와 기술 문서 작성은 Claude를 우선합니다. 일반 구현은 배열 순서에 따라 Codex가 우선입니다.
+[T3 Code 모델 정책](../scripts/t3-model-policy.json)은 제공자별 모델·계층·추론 옵션과 순위 기준을 관리합니다. 선택기는 필요한 계층, 사용자 지정, 허용 인스턴스 및 런타임의 실행 모드·정확한 모델·옵션을 충족하는 후보를 먼저 고릅니다. 리뷰에서는 확인한 구현 모델을 제외하고, XL 리뷰에서는 확인한 구현 인스턴스도 제외합니다. 구현 제공자 계열이 확인된 XL 리뷰에서 다른 계열의 적격 후보가 우선합니다. `routing.reviewCoverage`에는 `independent_family`, `same_family_only`, `implementation_family_unknown`, `no_eligible_target` 중 해당 XL 리뷰의 조건이 표시됩니다. 독립성에 제한이 있으면 배정 근거와 함께 기록합니다.
 
-#### 계획·요구사항 작업 유형별 우선 모델
+적격 후보는 작업·역할 적합성, 컨텍스트, 도구 활용, 속도, 효율, 쿼터, 부하와 리뷰 독립성의 가중 점수로 정렬합니다. 모델별 컨텍스트·도구·속도·효율 평가는 정책의 상대 평가이며 해당 호출의 실측값은 Report에 따로 기록합니다. 동점은 작업 유형·직무·정확한 대상 키로 결정합니다. `request.routing.providerSignals`에는 실제 관측한 `{providerInstanceId, remainingQuotaPercent?, loadPercent?, evidence}`를 인스턴스별로 한 번씩 넣습니다. 각 항목에 근거와 0–100 범위의 관측 비율을 하나 이상 담습니다. 미관측 쿼터·부하는 중립으로 계산하며 관측된 쿼터가 0인 인스턴스는 제외합니다. Antigravity에는 실제 capability에 표시된 모델 ID와 `thought_level` 옵션을 사용합니다.
 
-위임이 필요한 배정의 실제 작업 유형을 기준으로 아래 우선 모델을 적용합니다. 위임 여부는 [작업 운영](../SKILL.md#작업-운영)의 기준을 따릅니다. Main이 직접 실행 순서를 정리하는 경우에는 별도 배정 없이 진행할 수 있습니다.
+#### 실패 확인과 재시도
 
-| 계층 | 작업 유형 | T3 Code 우선 모델과 추론 수준 |
-| --- | --- | --- |
-| T2 | `simple_execution_plan` · 목표·범위·접근법이 정해진 작업의 실행 순서 정리 | GPT-6-luna medium |
-| T3 | `implementation_plan` · 일반적인 구현 계획 작성 | Claude Sonnet 5.5 medium |
-| T3 | `requirements_gap_review` · 범위가 제한된 요구사항의 누락·모호함과 확인 질문 정리 | Claude Sonnet 5.5 medium |
-| T3 | `task_dependency_analysis` · 개발 작업 분할 및 의존성 파악 | GPT-6.2-sol medium |
-| T4 | `complex_requirements_analysis` · 여러 이해관계나 제약을 함께 검토하는 요구사항 분석 | Claude Opus 5.5 high |
-| T4 | `detailed_feature_design` · 신규 기능의 상세 설계 | Claude Opus 5.5 high |
-| T5 | `wide_change_strategy` · 광범위한 변경의 기술 전략 수립 | Gemini 4 Neon high |
+1. 호출이 접수되면 `taskId`를 보관하고 `task_status` 또는 완료 알림으로 상태를 확인합니다. 시간 초과나 응답 유실로 접수 여부가 모호하면 기존 `taskId`, 호스트의 하위 작업 목록과 관련 worktree·산출물을 확인합니다. 기존 작업을 찾으면 상태를 확인해 결과를 회수하고, 부분 실행이 확인되면 변경을 먼저 검토합니다. 실행 여부나 부작용을 확인할 수 없는 동안에는 해당 배정을 보류하고 제한을 보고합니다.
+2. Main이 실제 실행 결과나 오류에서 안전한 다음 시도의 근거를 확인하면 직전 시도의 `tier`, 정확한 `target`, `reason`, 짧은 `evidence`, `executionState`를 `request.routing.attempts`에 시간순으로 추가합니다. 최초 호출을 포함해 최대 세 번이며 승급은 시도 묶음당 한 번입니다. 승인된 범위와 최신 capability로 다시 계산한 1순위 `target`을 사용합니다.
 
-Planner와 Questioner를 포함해 같은 유형의 배정에는 같은 기준을 적용합니다. Questioner가 정해진 범위에서 질문안을 만들면 `requirements_gap_review`를 적용합니다. 여러 이해관계나 제약을 비교해 중요한 요구사항을 확인해야 하면 `complex_requirements_analysis`를, 복잡한 요구사항 간 충돌을 해결해야 하면 `complex_requirement_conflict_resolution`(T5)을 적용합니다.
+   | 관측한 실패 | `reason` / `executionState` | 다음 처리 |
+   | --- | --- | --- |
+   | 쿼터 부족으로 실행 전 거절 | `quota` / `before_start` | 실패한 인스턴스와 모델 조합을 제외하고 같은 계층에서 조회 |
+   | 제공자 사용 불가로 실행 전 거절 | `unavailable` / `before_start` | 실패한 인스턴스를 제외하고 같은 계층에서 조회 |
+   | 모델 또는 옵션 미지원으로 실행 전 거절 | `runtime_unsupported` / `before_start` | 실패한 정확한 대상을 제외하고 같은 계층에서 조회 |
+   | 완료 결과의 실질적 결함 | `insufficient_result` / `completed` | 기존 결과·부작용을 확인한 뒤 정확한 대상을 제외하고 같은 계층에서 조회. 확인된 품질 근거와 정책 승급 사유가 있으면 한 계층 승급 |
+   | 권한 거절, 부분 실행, 실행 여부 불명 | `permission_denied` 또는 상태 미확인 | 기존 상태와 권한을 확인하고 중단·보고 |
 
-Antigravity 프로필은 T3 Code의 실제 `orchestrator_capabilities` 응답에서 노출된 Hydrogen, Carbon, Neon의 `thought_level`을 사용합니다. 이 응답은 모델 ID와 옵션을 요청할 수 있다는 근거입니다. 실제 위임에서 실행된 모델과 옵션은 별도로 관측합니다. [Google Antigravity 모델 문서](https://antigravity.google/docs/models)
+3. 완료 후 결함으로 다시 할당할 때는 남은 범위, 확인한 결과·변경, 실패 근거와 새 완료 조건만 전달합니다. 쓰기·배포·외부 동작이 겹칠 수 있으면 기존 부작용을 확인하고 중복 실행이 없는 범위를 정합니다. 승급은 완료된 시도와 일치하는 `request.promotion`에 [정책 근거](#승급과-결과-확인)를 담습니다. 후보가 없거나 한도에 도달하면 관측한 이유와 남은 작업을 보고합니다.
 
-호출이 실행 전 제공자 쿼터 부족으로 명시적으로 거절됐고 부작용이 발생하기 전에 종료됐음을 확인한 경우, 처음 시도한 후보의 계층을 `request.retryTier`에 넣고 거절된 인스턴스를 `request.excludedProviderInstanceIds`에 추가한 뒤 같은 요청으로 후보를 다시 조회할 수 있습니다. 바뀐 capability 응답을 받거나 초기 선택이 모델만 지정한 경우에도 처음 시도한 계층을 유지합니다. 다른 제공자는 사용자 지정, 기존 승인·과금 조건과 데이터 범위에서 허용되는 경우에만 선택합니다. 부분 실행이나 실행 여부가 불명확한 배정은 재실행하지 않습니다. 조건을 충족하는 후보가 없으면 실행 제한을 보고합니다.
+#### 실행 확인과 비교
 
-Capability 응답은 요청 가능한 조합의 근거입니다. 계정의 잔여 쿼터는 제공자 쪽 오류나 실제 사용량 정보로 별도 확인합니다. Report 대상이면 실제 요청한 제공자·모델·옵션과 독립적으로 관측한 실행 정보 및 결과를 구분해 기록합니다.
+접수·가드 통과·capability·표시 제목은 요청 또는 설정의 증거입니다. 호스트가 해당 `taskId`에 대해 실제로 노출한 실행 정보나 해당 제공자의 실행·사용 기록에서 실행 모델과 옵션을 독립적으로 확인합니다. 확인할 수 없는 실제 모델·옵션과 사용량은 미확인 상태로 남깁니다. Report의 `model_assignments`에는 호출마다 요청 및 확인한 실행 모델, 정책 버전·난이도, 제공자 계열, 시도 사유와 결과를 남깁니다. 재시도는 `retry_of`로 직전 배정에 연결합니다. 실제로 시도 대상이 확인된 T3 `driverKind`는 `codex` → `codex`, `claudeAgent` → `claude`, `antigravity` → `gemini`로 기록합니다. 해당 호출과 연결할 수 있는 소요 시간, 단위별 사용량과 출처, 테스트·리뷰 결과가 있으면 같은 행을 보완합니다. 원문 프롬프트·코드·자격 증명은 집계용 필드에서 제외합니다. [배정 기록 규격](workspace.md#모델-배정-기록)
+
+Codex 40%, Claude 35%, Google(기존 Antigravity) 25%는 완료된 논리 배정의 제공자 분포를 살피는 관측 기준입니다. 후보 점수와 배정은 적격성·작업 적합성·독립성으로 판단합니다. 분포와 사용량을 비교할 때는 기간과 유사한 작업 유형·계층·역할을 맞추고, 표본 수·관측률·출처를 함께 표시합니다. 재시도별 호출 수와 최종 결과는 배정 연결을 기준으로 읽습니다. 사용량은 단위와 출처가 같은 관측값끼리 비교하며 제공자 크레딧이나 쿼터에 임의 환율을 적용하지 않습니다.
+
+#### 이전 요청과의 호환
+
+`routing`이 없는 기존 호출은 이전 해석 방식과 `fallback`, `request.retryTier`, `request.excludedProviderInstanceIds`를 지원합니다. 새 배정은 v2와 `routing.attempts`를 사용합니다. v2는 이전 재시도 필드나 임의 후보 건너뛰기를 거절합니다. 가드가 비활성화되거나 v2를 지원하지 않는 서버에서는 설치 checkout과 시작 상태를 확인합니다.
 
 ### Native Codex 배정
 

@@ -15,6 +15,10 @@ const object = value => value !== null && typeof value === 'object' && !Array.is
 
 function validateT3Delegation({request, capabilities, target, role, providerRestriction, fallback}) {
   const selection = resolveT3Selection(request, capabilities);
+  if (selection.routing && role === 'review' && !['Reviewer', 'QA'].includes(selection.routing.role) &&
+      ![...selection.taskTypes, selection.similarTaskType].some(type => codeReviewTypes.includes(type))) {
+    throw new Error('A review delegation requires a review routing role or a code review task type.');
+  }
   if ((role === 'review' || selection.taskTypes.some(type => codeReviewTypes.includes(type)) ||
     codeReviewTypes.includes(selection.similarTaskType)) && !Array.isArray(request.avoidModels)) {
     throw new Error('Code review requires request.avoidModels with known implementing model IDs, or [] when none are known.');
@@ -42,13 +46,22 @@ function validateT3Delegation({request, capabilities, target, role, providerRest
   }
 
   const {candidates} = selection;
-  if (!candidates.length) throw new Error('No eligible T3 delegation target for the selection.');
+  if (!candidates.length) {
+    const reasons = [...new Set(selection.exclusions?.map(exclusion => exclusion.reason))];
+    throw new Error('No eligible T3 delegation target for the selection. ' + reasons.join(', '));
+  }
   const selected = candidates.find(candidate => isDeepStrictEqual(candidate.target, target));
   if (!selected) {
     throw new Error('Use an eligible T3 delegation target with the exact providerInstanceId, model and options.');
   }
 
   const first = candidates[0];
+  if (selection.routing) {
+    if (selected !== first || fallback !== undefined) {
+      throw new Error('Use the first ranked version 2 target and record prior attempts in request.routing.attempts.');
+    }
+    return selected;
+  }
   if (selected !== first || request.retryTier !== undefined) {
     if (!object(fallback) || selected.tier !== first.tier || fallback.tier !== selected.tier || !nonEmpty(fallback.reason)) {
       throw new Error('Skipping a T3 candidate or retrying requires an explicit fallback with the same tier and a reason.');

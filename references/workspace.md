@@ -53,7 +53,7 @@ generator의 YAML 지원 범위는 flat scalar와 `agents`/`models`의 scalar bl
 
 ```yaml
 ticket: AO-example
-model_assignments: [{"assignment_id":"A1","role":"Explorer","task_type":"find_file_or_code","mapping_tier":"T2","base_tier":"T2","selected_tier":"T2","action":"spawn","requested_model":"example-model","actual_model":null,"reasoning_effort":"low","reason":"지정한 파일 위치 확인","promotions":[],"exception":null,"status":"success","retry_of":null}]
+model_assignments: [{"assignment_id":"A1","role":"Explorer","task_type":"find_file_or_code","mapping_tier":"T2","base_tier":"T2","selected_tier":"T2","action":"spawn","requested_model":"example-model","actual_model":null,"reasoning_effort":"low","reason":"지정한 파일 위치 확인","promotions":[],"exception":null,"status":"success","retry_of":null,"provider_family":"codex","difficulty":"S","elapsed_ms":1200,"trigger_reason":"initial_assignment","policy_version":2,"usage":{"output_tokens":0},"usage_sources":{"output_tokens":"runtime"},"test_outcome":"not_run"}]
 ```
 
 | 필드 | 기록 기준 |
@@ -67,8 +67,17 @@ model_assignments: [{"assignment_id":"A1","role":"Explorer","task_type":"find_fi
 | `promotions` | 승급마다 `task_type`(승급 이전 유형), `from_tier`, `to_tier`, `reason`, `evidence`, `reused_result`(boolean). 승급이 없으면 `[]` |
 | `status`, `retry_of` | 확인된 작업 결과 `success`, `failure`, `unknown`. 재시도는 같은 배열의 앞선 `assignment_id`, 첫 배정은 `null` |
 | `usage` | 실제 관측값만 `{"output_tokens":0}`처럼 이름과 유한한 0 이상 숫자로 기록. 비용을 사용할 때는 `cost_usd`처럼 단위를 이름에 포함. 미확인이면 생략 |
+| `provider_family` | 실제 시도 대상이 확인된 제공자 계열의 식별자. 예를 들어 `codex`, `claude`, `gemini` |
+| `difficulty` | 배정 당시 업무 난이도 `XS`, `S`, `M`, `L`, `XL`. Report의 Size는 독립 지표 |
+| `elapsed_ms` | 해당 시도에서 측정한 경과 밀리초. 유한한 0 이상 숫자 |
+| `trigger_reason`, `transition_reason` | 실행을 시작한 계기와 전환이 있었다면 그 사유를 식별자로 기록. 예를 들어 `initial_assignment`, `followup`, `quota`, `insufficient_result` |
+| `policy_version` | 배정에 적용한 양의 정수 정책 버전. 예를 들어 `2` |
+| `usage_sources` | `usage`의 관측 지표별 출처 식별자. 예를 들어 `{"output_tokens":"runtime","cost_usd":"billing"}` |
+| `test_outcome`, `review_outcome` | 해당 시도에 귀속되는 확인된 테스트·리뷰 결과 `pass`, `fail`, `not_run`, `unknown`. 여러 단계 결과는 실패가 하나라도 있으면 `fail`을 기록 |
 
-이름·요청 인자·작업의 성공 여부만으로 실제 실행 모델이나 사용량을 추정하지 않는다. 재사용한 모델이 이전 생성에서 독립 관측된 경우 해당 관측값을 사용할 수 있다. 직접 실행한 명령이나 계획 단계의 후보는 배정에 넣지 않는다.
+제공자 계열부터 테스트·리뷰까지 새 필드는 선택 사항이며 생략하거나 `null`로 둘 수 있다. 식별자는 ASCII 소문자로 시작하며 소문자·숫자·밑줄·하이픈을 포함해 64자까지 허용한다. 버전의 최대값은 9,007,199,254,740,991이다. 모델 이름, 요청 인자 또는 성공 여부만으로 실제 모델·제공자·사용량을 추정하지 않는다. 재사용한 모델이 이전 생성에서 독립 관측된 경우 해당 관측값을 사용할 수 있다. 직접 실행한 명령이나 계획 단계의 후보는 배정에 넣지 않는다. 확인된 제공자 측 또는 런타임의 시작 전 실패는 실패한 시도로 기록할 수 있다. 프롬프트 원문, 코드·출력 원문, 비밀값 및 제공자 인스턴스 식별자는 실행 기록에 넣지 않는다.
+
+각 재시도는 새 `assignment_id`를 부여하고 가능하면 바로 앞 시도를 `retry_of`로 가리킨다. 독립된 후속 요청의 `retry_of`는 `null`이다. 같은 시도의 관측값을 나중에 확인하면 기존 객체를 갱신한다.
 
 ## Interactive Operations Console
 
@@ -77,6 +86,8 @@ HTML Dashboard의 목적은 브라우저의 레이아웃·시각화·상태 관�
 단일 HTML 안에서 Overview(주요 KPI·Completion·Workload Trend·Project Workload·최근 업무·주요 결정), Analytics(MD·Estimated vs Final·Project·Size·Role·Model), History(전체 업무·Decision Timeline·Core Changes), Health(Metadata·MD·Ticket·Project·Size Coverage) view를 전환한다. 모든 업무 차트와 목록은 같은 Project·전체 상태·업무 상태·Size·Role·Model·날짜 범위·검색 상태를 사용한다. 차트/legend 클릭과 키보드 Enter/Space는 같은 필터를 변경하고 chip으로 적용 조건과 제거 동작을 표시하며 한 번에 초기화할 수 있다. 날짜 trend는 날짜 선택을 목록으로 연결한다. Health의 미기록 선택도 해당 업무 목록으로 연결한다. Decision에 업무 관계를 추정하지 않으며 기간·날짜만 적용한다고 표시한다.
 
 브라우저에서 집계하고 SVG donut·trend·Estimated/Final scatter와 업무 상세 dialog를 제공한다. null MD는 미기록이고 0은 기록된 값이다. 평균·차이 분석은 실제 값이 있는 업무만 계산한다. Metadata Coverage는 frontmatter 존재 여부이며 모든 필드의 완전성을 뜻하지 않는다. Role/Model 참여 횟수는 해당 목록이 있는 업무 수이며 요청 모델이나 미확인 모델을 집계하지 않는다. 원본 Markdown은 textContent로 표시하고 JSON은 script 종료 태그를 안전하게 escape한다. 외부 CDN·fetch·서버·새 framework 의존 없이 file:// 및 offline 실행을 유지한다. library 금지 자체가 목표는 아니며 표현력·유지보수성의 실익이 있다면 정적 asset bundle을 고려한다.
+
+Analytics의 제공자별 실행은 필터에 맞는 Report를 기준으로 시도·종료 결과, 실제 경과 시간의 평균과 관측 수, 테스트·리뷰 결과, 지표·출처별 사용량 합계와 관측 수를 보여준다. 재시도와 후속 요청은 시도 수에 포함하며, 같은 Report 안에서 `retry_of`로 이어진 마지막 기록을 하나의 종료로 계산한다. 종료 비중은 생성으로 시작한 묶음 중 최종 제공자와 성공·실패를 확인한 건만 분모에 포함한다. Codex 40%, Claude 35%, Gemini 25%는 비중을 검토할 때 사용하는 참고값이다. 미기록 제공자·사용량 출처는 따로 표시하며 단위가 다른 지표나 출처는 합치지 않는다.
 
 Analytics의 Model Selection은 현재 기간과 필터로 선택한 Report의 배정을 집계한다. 계층별 배정·실패·재시도·결과 미확인 수는 각 배정의 최종 계층 기준이다. 실제 모델별 호출 수와 작업 유형별 실제 모델 사용은 독립 관측한 실제 모델이 있는 `spawn`만 센다. 생성에서 요청한 모델, 실제 모델 미확인 생성, `followup`은 별도로 표시한다. 과거 `models` 목록은 기존 Model Usage에 계속 표시한다.
 

@@ -90,7 +90,7 @@ function fixture(t, {version = '0.1.13', source = fakeServer, filename = install
   return {entry: pathToFileURL(join(dist, 'bin.mjs')), bundle: pathToFileURL(join(dist, filename))};
 }
 
-const defaultTask = 'AI Office delegation: {"request":{"taskType":"run_tests"}}\nRun the prescribed checks.';
+const defaultTask = 'AI Office delegation: {"request":{"taskType":"run_tests","routing":{"policyVersion":2,"role":"TestExecutor","allowedProviderInstanceIds":["approved-instance"]}}}\nRun the prescribed checks.';
 
 function delegation(driverKind, model, id, value) {
   const providerInstanceId = `${driverKind}-workspace`;
@@ -103,7 +103,7 @@ function delegation(driverKind, model, id, value) {
     available, environmentId: 'local', events: [], run: {rootNodeId: 'root', providerInstanceId},
     thread: {providerInstanceId, resolved: {instanceId: providerInstanceId, model, options}},
   };
-  return {scope, input: {target: {providerInstanceId, model, options}, task: defaultTask}};
+  return {scope, input: {target: {providerInstanceId, model, options}, task: defaultTask.replace('approved-instance', providerInstanceId)}};
 }
 
 test('preload permits policy targets from the exact caller for each T3 provider', async t => {
@@ -117,7 +117,7 @@ test('preload permits policy targets from the exact caller for each T3 provider'
   ]) {
     const {scope, input} = delegation(driver, model, id, value);
     scope.thread.resolved.options = [...input.target.options, {id: 'unrelatedPreference', value: true}];
-    assert.equal(service.delegateTask(scope, input).next().value, defaultTask);
+    assert.equal(service.delegateTask(scope, input).next().value, input.task);
     assert.strictEqual(scope.events[0].capabilityScope, scope);
     assert.deepEqual(scope.events[0].input, {});
     assert.deepEqual(scope.events.slice(1), ['dispatched']);

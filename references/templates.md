@@ -398,6 +398,9 @@ Ticket: [발급한 Ticket ID]
 중요한 아키텍처·API·상태 관리·공통 규칙·후속 기술 선택이나 기존 방식에서 새 방식으로 바꾼 결정만 `Decisions/DECISIONS.md`에 Ticket ID, 이유와 관련 보고 링크를 남긴다. 보고서 전체를 복제하지 않는다. 예: `- YYYY-MM-DD | Ticket: AO-YYYYMMDD-NNN | 결정: 새 방식 채택 | 이유: ... | 보고: [[Reports/YYYY/MM/Ticket-ID-작업명]]`
 
 metadata에는 실제 확인된 값만 기록한다. `agents`는 실제 참여 역할, `models`는 확인된 실제 모델만 담으며 배정별 요청·관측 모델과 reasoning effort, 실제 작업 유형·계층·선택 이유·승급·결과 및 확인한 사용량은 [model_assignments 규격](workspace.md#모델-배정-기록)에 기록한다. 값이 확인되지 않은 실행 모델은 null로 둔다. 알 수 없는 Size·MD·project·type은 생략하거나 null로 두고 과거 데이터를 임의로 채우지 않는다. `final_md`는 선택 사항이며 INDEX는 final_md, 없으면 estimated_md를 사용한다. 공수 차이가 크면 Report에 짧은 이유를 추가할 수 있다. 저장·색인·Decision 갱신 뒤 Workspace 규칙의 generator를 실행한다.
+
+배정별 추가 실행 정보가 확인되면 `provider_family`, `difficulty`, `elapsed_ms`, `trigger_reason`, `transition_reason`, `policy_version`, `usage_sources`, `test_outcome`, `review_outcome`을 선택적으로 기록한다. 재시도는 새 배정에 `retry_of`를 추가하고, 같은 시도의 실제 모델이나 검증 결과를 뒤늦게 확인하면 해당 배정을 갱신한다. 실행 집계용 필드에는 식별자와 관측값만 적고 프롬프트·코드·로그 원문과 비밀값은 넣지 않는다.
+
 업무 완료 조건은 [SKILL.md](../SKILL.md#보고와-완료), metadata와 기록 재개·복구 절차는 [workspace.md](workspace.md#업무와-기록-완료)를 따른다. 선택 문자열 recording_issue에는 확인된 기록 실패 단계와 이유만 적으며 생략·빈 값·null은 이유 미기록이다. 해결되면 생략하거나 null로 갱신한다. 과거 이유는 추정하지 않는다.
 
 큰 재작업·재위임은 배정별 모델 기록에 더해 확인된 원인(모델 선택·맥락 부족·요구 변경)을 본문에 짧게 남긴다. 재발 버그·중요한 기술 선택의 재사용 지식은 `원인 → 다음 판단 기준 → 근거 링크`로 기존 Report·Decision을 갱신한다.

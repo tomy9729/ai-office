@@ -71,6 +71,52 @@ function modelMetrics(rows){
   }
   return {tiers,types,models,totals};
 }
+function providerMetrics(rows){
+  const providers=new Map();
+  let shareCount=0;
+  function provider(family){
+    const key=family??null;
+    if(!providers.has(key))providers.set(key,{
+      attempts:0,attemptStatus:{success:0,failure:0,unknown:0},terminalStatus:{success:0,failure:0,unknown:0},
+      shareCount:0,timing:{count:0,average:0},usage:new Map(),
+      test:{pass:0,fail:0,not_run:0,unknown:0},review:{pass:0,fail:0,not_run:0,unknown:0}
+    });
+    return providers.get(key);
+  }
+  for(const row of rows){
+    const roots=new Map(),terminals=new Map();
+    for(const a of row.model_assignments||[]){
+      const root=roots.get(a.retry_of)||a;
+      roots.set(a.assignment_id,root);
+      terminals.set(root,a);
+      const p=provider(a.provider_family);
+      p.attempts++;
+      p.attemptStatus[a.status]++;
+      p.test[a.test_outcome??'unknown']++;
+      p.review[a.review_outcome??'unknown']++;
+      if(a.elapsed_ms!=null){
+        p.timing.count++;
+        p.timing.average+=(a.elapsed_ms-p.timing.average)/p.timing.count;
+      }
+      for(const [metric,amount] of Object.entries(a.usage||{})){
+        const source=Object.hasOwn(a.usage_sources||{},metric)?a.usage_sources[metric]:null;
+        const key=JSON.stringify([metric,source]);
+        if(!p.usage.has(key))p.usage.set(key,{metric,source,total:0,count:0});
+        p.usage.get(key).total+=amount;
+        p.usage.get(key).count++;
+      }
+    }
+    for(const [root,a] of terminals){
+      const p=provider(a.provider_family);
+      p.terminalStatus[a.status]++;
+      if(root.action==='spawn'&&a.provider_family&&a.status!=='unknown'){
+        p.shareCount++;
+        shareCount++;
+      }
+    }
+  }
+  return {providers,shareCount};
+}
 function modelTable(parent,label,headers,rows){
   const scroll=node('div',undefined,parent);scroll.className='scroll';
   const table=node('table',undefined,scroll);table.setAttribute('aria-label',label);
@@ -80,6 +126,33 @@ function modelTable(parent,label,headers,rows){
   for(const values of rows){
     const row=node('tr',undefined,body);
     for(const value of values)node('td',value,row);
+  }
+}
+function providerAnalytics(parent,rows){
+  const {providers,shareCount}=providerMetrics(rows);
+  const familyLabel={codex:'Codex',claude:'Claude',gemini:'Gemini'};
+  const name=family=>family===null?'미기록':Object.hasOwn(familyLabel,family)?familyLabel[family]:family;
+  const entries=[...providers].sort(([a],[b])=>a===null?1:b===null?-1:a.localeCompare(b));
+  const counts=(record,keys)=>keys.map(key=>record[key]).join(' / ');
+  const statuses=['success','failure','unknown'],outcomes=['pass','fail','not_run','unknown'];
+  node('h3','제공자별 실행',parent);
+  node('p','종료 비중 산정 대상 '+shareCount+'건 · 참고 비중 Codex 40% / Claude 35% / Gemini 25%',parent);
+  node('small','시도는 재시도와 후속 요청을 포함합니다. 같은 재시도 묶음의 마지막 기록을 종료 1건으로 셉니다. 종료 비중은 생성으로 시작한 묶음 중 최종 제공자와 성공·실패가 확인된 기록 기준입니다.',parent);
+  modelTable(parent,'제공자별 실행 결과',['제공자','시도','시도 성공 / 실패 / 미확인','종료 성공 / 실패 / 미확인',
+    '종료 비중','평균 시간 · 관측 수','테스트 통과 / 실패 / 미실행 / 미확인','리뷰 통과 / 실패 / 미실행 / 미확인'],
+    entries.map(([family,p])=>[
+      name(family),p.attempts,counts(p.attemptStatus,statuses),counts(p.terminalStatus,statuses),
+      family!==null&&shareCount?fmt(100*p.shareCount/shareCount)+'% ('+p.shareCount+' / '+shareCount+')':'—',
+      p.timing.count?fmt(p.timing.average)+' ms · '+p.timing.count+'건':'—',
+      counts(p.test,outcomes),counts(p.review,outcomes)
+    ]));
+  const usage=entries.flatMap(([family,p])=>[...p.usage.values()]
+    .sort((a,b)=>a.metric.localeCompare(b.metric)||(a.source||'').localeCompare(b.source||''))
+    .map(({metric,source,total,count})=>[name(family),metric,source??'미기록',fmt(total),count]));
+  if(usage.length){
+    const details=node('details',undefined,parent);
+    node('summary','관측 사용량 · 지표와 출처별',details);
+    modelTable(details,'제공자별 관측 사용량',['제공자','관측 지표와 단위','출처','합계','관측 수'],usage);
   }
 }
 function modelAnalytics(rows){
@@ -102,6 +175,7 @@ function modelAnalytics(rows){
   modelTable(s,'작업 유형별 모델 사용',['작업 유형','배정','실제 생성 모델과 호출 수','모델 미확인 생성','매핑 준수율','예외','미등록'],
     [...types].sort(byName).map(([name,t])=>[name,t.count,[...t.calls].sort(byName).map(([model,count])=>model+' '+count+'회').join(', ')||'—',
       t.unknownModel,compliance(t.compliant,t.eligible),t.exceptions,t.unregistered]));
+  providerAnalytics(s,rows);
 }
 function modelDetail(report,body){
   if(!report.model_assignments?.length)return;
@@ -118,7 +192,15 @@ function modelDetail(report,body){
     if(a.retry_of)node('p','재시도 대상 '+report.ticket+'/'+a.retry_of,entry);
     for(const p of a.promotions||[])node('p',['승급 '+p.from_tier+' → '+p.to_tier,p.task_type,p.reason,p.evidence,
       p.reused_result?'기존 결과 재사용':'기존 결과 재사용 없음'].join(' · '),entry);
-    if(a.usage&&Object.keys(a.usage).length)node('p','관측 사용량 '+Object.entries(a.usage).map(([key,value])=>key+' '+value).join(' · '),entry);
+    const observed=[['제공자',a.provider_family],['난이도',a.difficulty],['경과 시간',a.elapsed_ms==null?null:fmt(a.elapsed_ms)+' ms'],
+      ['시작 사유',a.trigger_reason],['전환 사유',a.transition_reason],['정책 버전',a.policy_version],
+      ['테스트',a.test_outcome],['리뷰',a.review_outcome]].filter(([,value])=>value!=null);
+    if(observed.length)node('p',observed.map(([label,value])=>label+' '+value).join(' · '),entry);
+    const usage=Object.entries(a.usage||{}).map(([key,value])=>{
+      const source=Object.hasOwn(a.usage_sources||{},key)?' ('+a.usage_sources[key]+')':'';
+      return key+' '+value+source;
+    });
+    if(usage.length)node('p','관측 사용량 '+usage.join(' · '),entry);
   }
 }
 function workStatus(r){return r.work_status||'UNKNOWN'}
