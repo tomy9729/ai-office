@@ -6,6 +6,9 @@ const path = require('node:path');
 const test = require('node:test');
 const {resolveT3Selection} = require('./t3-model-selection.cjs');
 
+const operatorScopeKey = 'AI_OFFICE_ALLOWED_PROVIDER_INSTANCE_IDS';
+test.before(() => { delete process.env[operatorScopeKey]; });
+
 const codexModel = (id, ...values) => ({id, options: [{id: 'reasoningEffort', values}]});
 const claudeModel = (id, ...values) => ({id, options: [{id: 'effort', values}]});
 const geminiModel = (id, ...values) => ({id, options: [{id: 'thought_level', values}]});
@@ -316,7 +319,8 @@ test('CLI accepts JSON files and a standard input envelope', t => {
   const request = {taskType: 'general_function'};
   const caps = capabilities();
   const script = path.join(__dirname, 't3-model-selection.cjs');
-  const cli = (args, input) => spawnSync(process.execPath, [script, ...args], {input, encoding: 'utf8'});
+  const cli = (args, input, env = process.env) =>
+    spawnSync(process.execPath, [script, ...args], {input, env, encoding: 'utf8'});
   fs.writeFileSync(requestFile, '\uFEFF' + JSON.stringify(request));
   fs.writeFileSync(capabilitiesFile, JSON.stringify(caps));
 
@@ -329,11 +333,14 @@ test('CLI accepts JSON files and a standard input envelope', t => {
   const invalid = cli(['-'], JSON.stringify({request, capabilities: {}}));
   assert.equal(invalid.status, 1);
   assert.match(invalid.stderr, /Invalid T3 provider capabilities/);
+  const scoped = cli(['-'], JSON.stringify({request: v2('general_function', 'Implementer'), capabilities: caps}),
+    {...process.env, [operatorScopeKey]: 'claude-team'});
+  assert.equal(scoped.status, 0, scoped.stderr);
+  assert.deepEqual(JSON.parse(scoped.stdout).routing.allowedProviderInstanceIds, ['claude-team']);
 });
 
 const v2 = (taskType, role, routing = {}, request = {}) => ({
-  taskType, ...request, routing: {policyVersion: 2, role,
-    allowedProviderInstanceIds: ['codex-main', 'claude-team', 'gemini-main', 'codex-backup'], ...routing},
+  taskType, ...request, routing: {policyVersion: 2, role, ...routing},
 });
 const deniedBeforeStart = (candidate, reason) => ({
   tier: candidate.tier, target: candidate.target, executionState: 'before_start', reason, evidence: 'Provider receipt #1',
@@ -342,7 +349,11 @@ const deniedBeforeStart = (candidate, reason) => ({
 test('version 2 scores only the classified tier with configurable job weights, task fit and neutral unknown signals', () => {
   const impl = v2('general_function', 'Implementer');
   const planning = v2('general_function', 'Planner');
-  const chosen = resolve(impl).candidates[0];
+  const result = resolve(impl);
+  const chosen = result.candidates[0];
+  assert.deepEqual(result.routing.allowedProviderInstanceIds, ['claude-team', 'codex-main', 'gemini-main']);
+  assert.deepEqual(result.candidates.map(candidate => candidate.target.providerInstanceId).sort(),
+    result.routing.allowedProviderInstanceIds);
   assert.equal(chosen.driverKind, 'codex');
   assert.equal(resolve(planning).candidates[0].driverKind, 'claudeAgent');
   assert.equal(chosen.score, Object.values(chosen.scoreBreakdown).reduce((sum, value) => sum + value));
@@ -374,6 +385,63 @@ test('ties ignore inventory order and inherited provider and rank the same exact
   assert.deepEqual(targets(resolveT3Selection(request, caps, policy)), result);
 });
 
+test('host scope accounts for each provider capability and remains independent of a task restriction', () => {
+  const caps = capabilities();
+  const [codex, claude, gemini] = caps.providers;
+  codex.canRunCrossProviderChildTask = false;
+  claude.runtimeModes = ['approval-required'];
+  gemini.canRunCrossProviderChildTask = false;
+  caps.providers.push(
+    provider('unknown-kind', 'unsupported', []),
+    {...codex, providerInstanceId: 'disabled', canRunChildTask: false},
+    {...codex, providerInstanceId: 'missing-models', canRunCrossProviderChildTask: true, models: null},
+    {...codex, providerInstanceId: 'unassessed-models', canRunCrossProviderChildTask: true,
+      models: [codexModel('unassessed-model', 'medium')]},
+    {...codex, providerInstanceId: 'codex-backup', canRunCrossProviderChildTask: true},
+  );
+  const request = v2('general_function', 'Implementer', {}, {providerInstanceId: 'codex-main'});
+  const result = resolve(request, caps);
+  assert.deepEqual(result.routing.allowedProviderInstanceIds, ['codex-backup', 'codex-main']);
+  assert.deepEqual(result.candidates.map(candidate => candidate.target.providerInstanceId), ['codex-main']);
+  assert.deepEqual(Object.fromEntries(result.routing.providerExclusions.map(({providerInstanceId, reason}) =>
+    [providerInstanceId, reason])), {
+    'claude-team': 'provider_runtime_unavailable',
+    'gemini-main': 'provider_cross_provider_disabled',
+    'unknown-kind': 'provider_unsupported_driver',
+    disabled: 'provider_child_tasks_disabled',
+    'missing-models': 'provider_models_unavailable',
+    'unassessed-models': 'provider_models_unavailable',
+    'codex-backup': 'provider_not_requested',
+  });
+});
+
+test('the optional request assertion must match the full capability and operator scope', t => {
+  t.after(() => { delete process.env[operatorScopeKey]; });
+  const request = v2('general_function', 'Implementer');
+  const assertScope = allowedProviderInstanceIds => resolve({...request, routing: {...request.routing,
+    allowedProviderInstanceIds}});
+  const all = ['gemini-main', 'codex-main', 'claude-team'];
+  assert.deepEqual(assertScope(all), resolve(request));
+  for (const ids of [[], ['codex-main'], [...all, 'offline'], ['unknown', ...all.slice(1)]]) {
+    assert.throws(() => assertScope(ids), /must match the provider IDs/);
+  }
+  assert.throws(() => assertScope([...all, 'codex-main']), /distinct non-empty/);
+
+  process.env[operatorScopeKey] = ' claude-team, temporarily-offline ';
+  const scoped = assertScope(['claude-team']);
+  assert.deepEqual(scoped.routing.allowedProviderInstanceIds, ['claude-team']);
+  assert.deepEqual(scoped.candidates.map(candidate => candidate.target.providerInstanceId), ['claude-team']);
+  assert.ok(scoped.routing.providerExclusions.some(exclusion =>
+    exclusion.providerInstanceId === 'codex-main' && exclusion.reason === 'provider_not_allowed'));
+  assert.throws(() => assertScope(all), /must match the provider IDs/);
+  process.env[operatorScopeKey] = 'temporarily-offline';
+  assert.deepEqual(assertScope([]).candidates, []);
+  for (const configured of ['', ' ', 'codex-main,', 'codex-main, codex-main', 'invalid id']) {
+    process.env[operatorScopeKey] = configured;
+    assert.throws(() => resolve(request), /AI_OFFICE_ALLOWED_PROVIDER_INSTANCE_IDS/);
+  }
+});
+
 test('scope, observed capacity and review independence narrow the eligible runtime capabilities', () => {
   const signal = {providerInstanceId: 'codex-main', remainingQuotaPercent: 15, loadPercent: 90, evidence: 'Capacity readout'};
   const request = v2('general_function', 'Implementer', {providerSignals: [signal]});
@@ -381,13 +449,13 @@ test('scope, observed capacity and review independence narrow the eligible runti
   assert.ok(codex.scoreBreakdown.quota < 0 && codex.scoreBreakdown.load < 0);
   const caps = capabilities();
   caps.providers[0].canRunChildTask = false;
-  const only = {...request.routing, allowedProviderInstanceIds: ['codex-main']};
-  assert.deepEqual(resolve({...request, routing: only}, caps).candidates, []);
-  assert.deepEqual(resolve({...request, routing: {...only, allowedProviderInstanceIds: []}}).candidates, []);
-  const zero = {...only, providerSignals: [{...signal, remainingQuotaPercent: 0}]};
-  assert.ok(resolve({...request, routing: zero}).exclusions.some(x => x.reason === 'quota_exhausted'));
+  assert.deepEqual(resolve(request, caps).routing.allowedProviderInstanceIds, ['claude-team', 'gemini-main']);
+  const zero = {...request.routing, providerSignals: [{...signal, remainingQuotaPercent: 0}]};
+  const quotaResult = resolve({...request, routing: zero});
+  assert.ok(quotaResult.routing.allowedProviderInstanceIds.includes('codex-main'));
+  assert.ok(quotaResult.candidates.every(candidate => candidate.target.providerInstanceId !== 'codex-main'));
   for (const patch of [{loadPercent: -1}, {remainingQuotaPercent: 101}, {loadPercent: '80'}, {evidence: ' '}]) {
-    assert.throws(() => resolve({...request, routing: {...only, providerSignals: [{...signal, ...patch}]}}), /signals/);
+    assert.throws(() => resolve({...request, routing: {...request.routing, providerSignals: [{...signal, ...patch}]}}), /signals/);
   }
   const review = v2('deep_important_code_review', 'Reviewer',
     {workSize: 'XL', implementationProviderInstanceIds: ['codex-main']}, {avoidModels: ['gpt-6-luna']});
@@ -409,6 +477,7 @@ test('attempts enforce exact targets, scoped failures, terminal outcomes and the
   const withAttempts = (...attempts) => ({...request, routing: {...request.routing, attempts}});
   const afterQuota = resolve(withAttempts(quota));
   assert.equal(afterQuota.selectedTier, 'T3');
+  assert.ok(afterQuota.routing.allowedProviderInstanceIds.includes(first.target.providerInstanceId));
   assert.ok(afterQuota.candidates.every(candidate => candidate.target.providerInstanceId !== first.target.providerInstanceId));
   const failure = deniedBeforeStart(afterQuota.candidates[0], 'unavailable');
   const last = resolve(withAttempts(quota, failure));

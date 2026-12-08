@@ -77,7 +77,7 @@ function validateAttempts(request, selection, policy, profiles, providers) {
   return attempts;
 }
 
-function prepareRouting(request, selection, policy, profiles, providers) {
+function prepareRouting(request, selection, policy, profiles, providers, allowedProviderInstanceIds) {
   const routing = request.routing;
   if (!hasOnly(routing, ['policyVersion', 'role', 'workSize', 'allowedProviderInstanceIds',
     'implementationProviderInstanceIds', 'providerSignals', 'attempts']) || routing.policyVersion !== 2 ||
@@ -88,14 +88,15 @@ function prepareRouting(request, selection, policy, profiles, providers) {
   if (request.retryTier !== undefined || request.excludedProviderInstanceIds !== undefined) {
     throw new Error('Use routing.attempts for version 2 retries.');
   }
-  const {role, allowedProviderInstanceIds, implementationProviderInstanceIds = [], providerSignals = []} = routing;
-  if (!Array.isArray(allowedProviderInstanceIds)) {
-    throw new Error('Routing requires an explicit allowedProviderInstanceIds list within the authorized data scope.');
-  }
-  for (const list of [allowedProviderInstanceIds, implementationProviderInstanceIds]) {
-    if (list !== undefined && (!Array.isArray(list) || !list.every(nonEmpty) || list.length !== new Set(list).size)) {
+  const {role, implementationProviderInstanceIds = [], providerSignals = []} = routing;
+  const assertedIds = routing.allowedProviderInstanceIds;
+  for (const list of [assertedIds, implementationProviderInstanceIds]) {
+    if (list !== undefined && (!Array.isArray(list) || !Array.from(list).every(nonEmpty) || list.length !== new Set(list).size)) {
       throw new Error('Routing instance lists require distinct non-empty provider IDs.');
     }
+  }
+  if (assertedIds !== undefined && !isDeepStrictEqual([...assertedIds].sort(), allowedProviderInstanceIds)) {
+    throw new Error('Routing allowedProviderInstanceIds must match the provider IDs derived from host capabilities and operator scope.');
   }
   const signals = new Map();
   if (!Array.isArray(providerSignals)) throw new Error('providerSignals must be an array.');
@@ -123,14 +124,11 @@ function prepareRouting(request, selection, policy, profiles, providers) {
   }
   const attempts = validateAttempts(request, selection, policy, profiles, providers);
   return {role, review, attempts, signals, implementingDrivers, implementationProviderInstanceIds,
-    allowedProviderInstanceIds, workSize: routing.workSize ?? null};
+    workSize: routing.workSize ?? null};
 }
 
 function routingExclusion(profile, routing, avoided) {
   const {providerInstanceId, model} = profile;
-  if (!routing.allowedProviderInstanceIds.includes(providerInstanceId)) {
-    return 'provider_not_allowed';
-  }
   if (routing.review && avoided.has(model)) return 'implementing_model';
   if (routing.review && routing.workSize === 'XL' && routing.implementationProviderInstanceIds.includes(providerInstanceId)) {
     return 'implementing_instance';
@@ -185,6 +183,28 @@ function supportsProfile(models, profile) {
   ));
 }
 
+function providerCapabilityExclusion(provider, inherited, runtimeMode) {
+  if (!driverKinds.includes(provider.driverKind)) return 'provider_unsupported_driver';
+  if (provider.canRunChildTask !== true) return 'provider_child_tasks_disabled';
+  if (!inherited && provider.canRunCrossProviderChildTask !== true) return 'provider_cross_provider_disabled';
+  if (runtimeMode != null && provider.runtimeModes != null &&
+      (!Array.isArray(provider.runtimeModes) || !provider.runtimeModes.includes(runtimeMode))) {
+    return 'provider_runtime_unavailable';
+  }
+  if (!Array.isArray(provider.models)) return 'provider_models_unavailable';
+}
+
+function operatorProviderScope() {
+  const configured = process.env.AI_OFFICE_ALLOWED_PROVIDER_INSTANCE_IDS;
+  if (configured === undefined) return null;
+  const ids = configured.split(',').map(id => id.trim());
+  const scope = new Set(ids);
+  if (ids.some(id => !id || /\s/.test(id)) || scope.size !== ids.length) {
+    throw new Error('AI_OFFICE_ALLOWED_PROVIDER_INSTANCE_IDS requires comma-separated distinct non-empty provider IDs.');
+  }
+  return scope;
+}
+
 function resolveT3Selection(request, capabilities, policy = require('./t3-model-policy.json')) {
   const selection = classifySelection(request);
   const {providerInstanceId, excludedProviderInstanceIds = [], retryTier, avoidModels = []} = request;
@@ -227,25 +247,43 @@ function resolveT3Selection(request, capabilities, policy = require('./t3-model-
   const providers = capabilities.providers.filter(provider => nonEmpty(provider?.providerInstanceId));
   const providerIds = providers.map(provider => provider.providerInstanceId);
   if (new Set(providerIds).size !== providerIds.length) throw new Error('Duplicate T3 provider instance ID');
-  const routing = request.routing === undefined ? null :
-    prepareRouting(request, selection, policy.routing, profiles, providers);
-
-  const providerProfiles = [];
-  const advertisedDrivers = new Set();
-  for (const provider of providers) {
+  const useRouting = request.routing !== undefined;
+  const operatorScope = useRouting ? operatorProviderScope() : null;
+  const providerStates = providers.map(provider => {
     const instanceId = provider.providerInstanceId;
     const inherited = instanceId === inheritedProviderInstanceId;
-    const executable = (providerInstanceId === undefined || instanceId === providerInstanceId) &&
-      !excluded.has(instanceId) && provider.canRunChildTask === true &&
-      (inherited || provider.canRunCrossProviderChildTask === true) &&
-      (runtimeMode == null || provider.runtimeModes == null ||
-        (Array.isArray(provider.runtimeModes) && provider.runtimeModes.includes(runtimeMode))) &&
-      Array.isArray(provider.models);
+    const profilesForDriver = profiles.filter(profile => profile.driverKind === provider.driverKind);
+    const capabilityExclusion = providerCapabilityExclusion(provider, inherited, runtimeMode);
+    let scopeExclusion = capabilityExclusion;
+    if (useRouting && !scopeExclusion) {
+      if (!profilesForDriver.some(profile => supportsProfile(provider.models, profile))) {
+        scopeExclusion = 'provider_models_unavailable';
+      } else if (operatorScope && !operatorScope.has(instanceId)) {
+        scopeExclusion = 'provider_not_allowed';
+      }
+    }
+    return {instanceId, inherited, provider, profilesForDriver, scopeExclusion};
+  });
+  const allowedProviderInstanceIds = providerStates.filter(state => !state.scopeExclusion)
+    .map(state => state.instanceId).sort();
+  const routing = !useRouting ? null :
+    prepareRouting(request, selection, policy.routing, profiles, providers, allowedProviderInstanceIds);
+
+  const providerExclusions = [];
+  const providerProfiles = [];
+  const advertisedDrivers = new Set();
+  for (const {instanceId, inherited, provider, profilesForDriver, scopeExclusion} of providerStates) {
+    const notRequested = providerInstanceId !== undefined && providerInstanceId !== instanceId;
+    const providerExclusion = scopeExclusion ?? (notRequested ? 'provider_not_requested' : undefined);
+    if (routing && providerExclusion) {
+      providerExclusions.push({providerInstanceId: instanceId, reason: providerExclusion});
+    }
     advertisedDrivers.add(provider.driverKind);
-    for (const profile of profiles) {
-      if (profile.driverKind !== provider.driverKind) continue;
-      let exclusionReason = !executable ? 'provider_unavailable'
-        : !supportsProfile(provider.models, profile) ? 'runtime_unsupported' : undefined;
+    for (const profile of profilesForDriver) {
+      const instanceExclusion = routing ? providerExclusion :
+        providerExclusion || excluded.has(instanceId) ? 'provider_unavailable' : undefined;
+      let exclusionReason = instanceExclusion ??
+        (supportsProfile(provider.models, profile) ? undefined : 'runtime_unsupported');
       const instanceProfile = {...profile, providerInstanceId: instanceId, inherited};
       if (routing && !exclusionReason) exclusionReason = routingExclusion(instanceProfile, routing, avoided);
       providerProfiles.push({...instanceProfile, exclusionReason});
@@ -270,7 +308,7 @@ function resolveT3Selection(request, capabilities, policy = require('./t3-model-
     }
     return {...result,
       routing: {policyVersion: policy.routing.policyVersion, role, workSize, workTier: workTiers[workSize] ?? null,
-        attempts, reviewCoverage},
+        allowedProviderInstanceIds, providerExclusions, attempts, reviewCoverage},
       candidates: ranked,
     };
   }

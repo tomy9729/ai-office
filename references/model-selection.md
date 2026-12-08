@@ -56,7 +56,11 @@ Main은 전체 업무의 영향, 불확실성, 실패 위험과 필요한 역할
 
 #### 후보 조회와 요청 헤더
 
-Main은 새 배정과 재시도마다 `orchestrator_capabilities`의 전체 응답을 확보합니다. 작업 데이터에 허용된 Codex, Claude 또는 기존 Antigravity 인스턴스 중 사용자 지정, 프로젝트의 데이터 취급 조건, 필요한 도구와 권한, 기존 승인·과금 조건을 충족하는 인스턴스 ID를 필수 필드인 `request.routing.allowedProviderInstanceIds`에 담습니다. 허용된 인스턴스가 없으면 `[]`를 넣고 실행 제한을 보고합니다. 교차 제공자 배정과 재시도에도 같은 조건을 적용합니다. Capability는 기술적으로 실행 가능한 조합을 보여 주며, 실제 계정 권한과 데이터 전송 허용 범위는 Main이 확인합니다.
+Main은 `orchestrator_capabilities`의 전체 응답을 선택기에 전달합니다. 선택기와 서버 가드는 현재 런타임에서 실행할 수 있는 Codex·Claude·Antigravity 인스턴스를 모두 확인하고, 운영자의 제공자 제한을 적용해 `routing.allowedProviderInstanceIds`를 도출합니다. 선택기는 제외된 인스턴스와 사유도 반환합니다. 사용할 조합이 없으면 실행 제한을 보고합니다.
+
+배정 요청에서는 `request.routing.allowedProviderInstanceIds`를 생략합니다. 기존 요청 형식의 호환을 위해 입력해도 되지만, 도출된 인스턴스 집합과 정확히 일치하는지 확인하는 데만 쓰입니다. 값의 순서는 무관하며, 일부 인스턴스만 나열한 요청은 거부합니다.
+
+프로젝트의 데이터 전송·계정·승인·과금 정책에 따라 제공자 범위를 제한해야 하면 운영자가 T3 서버와 선택기 실행 환경 모두에 `AI_OFFICE_ALLOWED_PROVIDER_INSTANCE_IDS`를 설정합니다. 값은 쉼표로 구분한 중복 없는 인스턴스 ID이며, 미설정 시 실행 가능한 세 제공자 계열을 모두 고려합니다. 빈 값과 중복 등 목록 형식 오류는 거부합니다. 목록에 있어도 현재 capability에 없는 인스턴스는 후보에 포함되지 않습니다. 이 설정은 실행 환경에 적용되므로 서로 다른 제공자 범위가 필요한 프로젝트는 각각 해당 범위가 설정된 환경에서 실행합니다. Main은 배정 전에 작업 데이터가 그 환경의 제공자에 전송될 수 있는지 확인합니다.
 
 표준 입력용 JSON의 `request`에는 후보 조회 요청을, `capabilities`에는 전체 응답을 넣습니다. `request`에는 `taskType`, `routing.policyVersion: 2`, `routing.role`과 Main이 정한 `routing.workSize`를 넣습니다. `routing.role`에는 `Implementer`, `Reviewer`, `TestExecutor`처럼 실제 AI Office 직무명을 사용합니다.
 
@@ -70,10 +74,10 @@ node scripts/t3-model-selection.cjs -
 node scripts/t3-model-selection.cjs request.json capabilities.json
 ```
 
-`candidates`의 첫 후보에서 `target` 전체를 `delegate_task`에 그대로 전달합니다. `tier`, `driverKind`, `rationale`, `score`와 `scoreBreakdown`으로 선택 이유를 확인합니다. `task`의 첫 줄에는 `AI Office delegation: `에 이어 후보 조회에 쓴 `request`를 한 줄 JSON으로 넣습니다. 아래의 `approved-instance`는 현재 응답에서 확인한 인스턴스 ID로 바꿉니다.
+`candidates`의 첫 후보에서 `target` 전체를 `delegate_task`에 그대로 전달합니다. `tier`, `driverKind`, `rationale`, `score`와 `scoreBreakdown`으로 선택 이유를 확인합니다. `task`의 첫 줄에는 `AI Office delegation: `에 이어 후보 조회에 쓴 `request`를 한 줄 JSON으로 넣습니다.
 
 ```text
-AI Office delegation: {"request":{"taskType":"run_tests","routing":{"policyVersion":2,"role":"TestExecutor","workSize":"M","allowedProviderInstanceIds":["approved-instance"]}}}
+AI Office delegation: {"request":{"taskType":"run_tests","routing":{"policyVersion":2,"role":"TestExecutor","workSize":"M"}}}
 ```
 
 - 다음 줄부터 [작업 운영](../SKILL.md#작업-운영)의 원본 역할 지침과 배정 범위·완료 조건을 보냅니다. 작업에 필요한 파일·revision·검증 근거는 최소 범위로 전달하며 자격 증명이나 접근이 제한된 자료는 헤더와 본문에서 제외합니다. 교차 제공자 재시도에는 새 인스턴스의 허용 범위에서 사용할 수 있는 근거만 다시 전달합니다.
@@ -81,7 +85,7 @@ AI Office delegation: {"request":{"taskType":"run_tests","routing":{"policyVersi
 - 사용자 지정은 `request.userOverride`에 지정값과 `evidence`를 넣습니다. `compositeReason`을 쓰면 `request.compositeEvidence`를, 복합 근거 없이 미등록 유형을 쓰면 `request.unregisteredTaskEvidence`를 넣습니다. 이전 계층이 이전 작업 유형의 고정 계층과 다르면 `request.promotion.previousTierEvidence`를 넣습니다.
 - 리뷰에는 `request.avoidModels`로 확인한 구현 모델 ID를 전달합니다. 사람이 작성했거나 모델을 확인할 수 없으면 `[]`를 넣습니다. XL 리뷰에는 `request.routing.implementationProviderInstanceIds`로 확인한 구현 인스턴스 ID를 함께 전달하고 모르면 `[]`를 넣습니다. Reviewer와 QA에 리뷰 조건을 적용합니다.
 
-가드는 새 위임마다 현재 capability로 같은 선택기를 실행해서 첫 후보만 허용하고, T3가 해석한 제공자·모델·추론 옵션이 선택값과 일치하는지 확인합니다. 후보가 사라졌거나 가드가 거절하면 `exclusions`와 오류를 확인합니다. 적격 후보가 없거나 실행 경계를 확정할 수 없으면 제한을 보고합니다. 이미 접수한 동일 요청은 T3 자체의 재요청 처리 경로를 따릅니다.
+서버 가드는 새 위임에 라우팅 v2를 요구합니다. 현재 capability와 서버 환경의 제공자 제한으로 같은 선택기를 실행해 첫 후보만 허용하고, T3가 해석한 제공자·모델·추론 옵션이 선택값과 일치하는지 확인합니다. 후보가 사라졌거나 가드가 거절하면 결과의 `routing.providerExclusions`, `exclusions` 및 오류를 확인합니다. 적격 후보가 없거나 실행 경계를 확정할 수 없으면 제한을 보고합니다. 이미 접수한 동일 요청은 T3 자체의 재요청 처리 경로를 따릅니다.
 
 #### 적격 후보와 순위
 

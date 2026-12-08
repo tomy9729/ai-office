@@ -5,7 +5,7 @@ const {resolveT3Selection} = require('./t3-model-selection.cjs');
 const {taskTypes} = require('../references/model-policy.json');
 
 const header = 'AI Office delegation: ';
-const metadataFields = ['request', 'providerRestriction', 'fallback'];
+const metadataFields = ['request', 'providerRestriction'];
 const codeReviewTypes = ['general_code_review', 'deep_important_code_review'];
 const fixedTiers = new Map(Object.entries(taskTypes).flatMap(
   ([tier, tasks]) => Object.keys(tasks).map(taskType => [taskType, tier])
@@ -47,7 +47,8 @@ function validateT3Delegation({request, capabilities, target, role, providerRest
 
   const {candidates} = selection;
   if (!candidates.length) {
-    const reasons = [...new Set(selection.exclusions?.map(exclusion => exclusion.reason))];
+    const exclusions = [...(selection.exclusions ?? []), ...(selection.routing?.providerExclusions ?? [])];
+    const reasons = [...new Set(exclusions.map(exclusion => exclusion.reason))];
     throw new Error('No eligible T3 delegation target for the selection. ' + reasons.join(', '));
   }
   const selected = candidates.find(candidate => isDeepStrictEqual(candidate.target, target));
@@ -84,7 +85,10 @@ function validateT3ToolInput(toolInput, capabilities) {
     throw new Error('Invalid AI Office delegation JSON.');
   }
   if (!object(metadata) || !Object.keys(metadata).every(key => metadataFields.includes(key))) {
-    throw new Error('AI Office delegation metadata accepts only request, providerRestriction and fallback.');
+    throw new Error('AI Office delegation metadata accepts only request and providerRestriction.');
+  }
+  if (metadata.request?.routing?.policyVersion !== 2) {
+    throw new Error('Live T3 delegation requires request.routing.policyVersion: 2.');
   }
   return validateT3Delegation({...metadata, capabilities, target, role});
 }

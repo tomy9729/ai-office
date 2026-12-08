@@ -7,6 +7,9 @@ const {join} = require('node:path');
 const test = require('node:test');
 const {pathToFileURL} = require('node:url');
 
+const operatorScopeKey = 'AI_OFFICE_ALLOWED_PROVIDER_INSTANCE_IDS';
+test.before(() => { delete process.env[operatorScopeKey]; });
+
 const installedBundle = 'server-B8LwMtOy.mjs';
 const fakeServer = [
   '#!/usr/bin/env node',
@@ -90,7 +93,7 @@ function fixture(t, {version = '0.1.13', source = fakeServer, filename = install
   return {entry: pathToFileURL(join(dist, 'bin.mjs')), bundle: pathToFileURL(join(dist, filename))};
 }
 
-const defaultTask = 'AI Office delegation: {"request":{"taskType":"run_tests","routing":{"policyVersion":2,"role":"TestExecutor","allowedProviderInstanceIds":["approved-instance"]}}}\nRun the prescribed checks.';
+const defaultTask = 'AI Office delegation: {"request":{"taskType":"run_tests","routing":{"policyVersion":2,"role":"TestExecutor"}}}\nRun the prescribed checks.';
 
 function delegation(driverKind, model, id, value) {
   const providerInstanceId = `${driverKind}-workspace`;
@@ -103,7 +106,7 @@ function delegation(driverKind, model, id, value) {
     available, environmentId: 'local', events: [], run: {rootNodeId: 'root', providerInstanceId},
     thread: {providerInstanceId, resolved: {instanceId: providerInstanceId, model, options}},
   };
-  return {scope, input: {target: {providerInstanceId, model, options}, task: defaultTask.replace('approved-instance', providerInstanceId)}};
+  return {scope, input: {target: {providerInstanceId, model, options}, task: defaultTask}};
 }
 
 test('preload permits policy targets from the exact caller for each T3 provider', async t => {
@@ -129,6 +132,11 @@ test('preload rejects unavailable, malformed, remote and changed targets before 
   for (const [change, expected] of [
     [({scope, input}) => { input.capabilities = scope.available; scope.available = {providers: []}; }, /No eligible/],
     [({input}) => { input.task = 'Run tests.'; }, /Start the task/],
+    [({input}) => { input.task = 'AI Office delegation: {"request":{"taskType":"run_tests"}}\nRun tests.'; }, /policyVersion: 2/],
+    [({scope}) => {
+      scope.available.runtimeMode = 'full-access';
+      scope.available.providers[0].runtimeModes = ['approval-required'];
+    }, /provider_runtime_unavailable/],
     [({input}) => { input.target.options = [{id: 'reasoningEffort', value: 'high'}]; }, /exact providerInstanceId/],
     [({input}) => { input.target.options = [...input.target.options, ...input.target.options]; }, /unique IDs/],
     [({input}) => { input.target.environmentId = 'remote'; }, /verify capabilities/],
@@ -144,6 +152,23 @@ test('preload rejects unavailable, malformed, remote and changed targets before 
     assert.equal(scope.events.some(event => typeof event === 'string'), false);
     if (input.target.environmentId === 'remote') assert.deepEqual(scope.events, []);
   }
+});
+
+test('preload applies operator provider scope when validating a request assertion', async t => {
+  const {service} = await import(fixture(t).entry.href);
+  const {scope, input} = delegation('codex', 'gpt-6-luna', 'reasoningEffort', 'low');
+  const claude = delegation('claudeAgent', 'claude-haiku-5-5', 'effort', 'low');
+  scope.available.providers.push(claude.scope.available.providers[0]);
+  t.after(() => { delete process.env[operatorScopeKey]; });
+  process.env[operatorScopeKey] = input.target.providerInstanceId;
+  const ids = [input.target.providerInstanceId, claude.input.target.providerInstanceId];
+  const task = 'AI Office delegation: ' + JSON.stringify({request: {taskType: 'run_tests',
+    routing: {policyVersion: 2, role: 'TestExecutor', allowedProviderInstanceIds: ids}}});
+  const rejected = service.delegateTask(scope, {...input, task}).next().value;
+  assert.equal(rejected.code, 'invalid_request');
+  assert.match(rejected.message, /must match the provider IDs/);
+  assert.equal(scope.events.includes('dispatched'), false);
+  assert.equal(service.delegateTask(scope, input).next().value, input.task);
 });
 
 test('accepted replays preserve the native receipt even after provider availability changes', async t => {

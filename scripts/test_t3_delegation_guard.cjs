@@ -3,6 +3,10 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const {validateT3Delegation, validateT3ToolInput} = require('./t3-delegation-guard.cjs');
+const {resolveT3Selection} = require('./t3-model-selection.cjs');
+
+const operatorScopeKey = 'AI_OFFICE_ALLOWED_PROVIDER_INSTANCE_IDS';
+test.before(() => { delete process.env[operatorScopeKey]; });
 
 const target = (providerInstanceId, model, option, value) => ({
   providerInstanceId, model, options: {[option]: value},
@@ -12,6 +16,7 @@ const haiku = target('claude-team', 'claude-haiku-5-5', 'effort', 'low');
 const hydrogen = target('gemini-main', 'gemini-4-hydrogen', 'thought_level', 'medium');
 const sol = target('codex-main', 'gpt-6.2-sol', 'reasoningEffort', 'high');
 const request = {taskType: 'run_tests'};
+const liveRequest = {...request, routing: {policyVersion: 2, role: 'TestExecutor'}};
 
 function provider(providerInstanceId, driverKind, option, models) {
   return {providerInstanceId, driverKind, canRunChildTask: true, canRunCrossProviderChildTask: true,
@@ -64,7 +69,7 @@ test('the delegation guard enforces the planning target and same-tier fallback',
   const request = {taskType: 'requirements_gap_review'};
   const sonnet = target('claude-team', 'claude-sonnet-5-5', 'effort', 'medium');
   const codex = {...sol, options: {reasoningEffort: 'medium'}};
-  assert.deepEqual(validateT3ToolInput(toolInput({request}, sonnet), capabilities()).target, sonnet);
+  assert.deepEqual(validate({request, target: sonnet}).target, sonnet);
   assert.throws(() => validate({request, target: {...sonnet, options: {reasoningEffort: 'medium'}}}), /exact providerInstanceId, model and options/);
   assert.throws(() => validate({request, target: codex}), /explicit fallback/);
   const fallback = {tier: 'T3', reason: 'The preferred provider lacks access to the requirements document.'};
@@ -76,11 +81,13 @@ test('code review takes explicit implementing models and supports an empty list 
   const review = {taskType: 'deep_important_code_review'};
   const opus = target('claude-team', 'claude-opus-5-5', 'effort', 'high');
   assert.throws(() => validate({request: review, target: sol}), /requires request.avoidModels/);
-  assert.throws(() => validateT3ToolInput({...toolInput({request}), role: 'review'}, capabilities()), /requires request.avoidModels/);
+  const routing = {policyVersion: 2, role: 'Reviewer'};
+  assert.throws(() => validateT3ToolInput({...toolInput({request: {...review, routing}}), role: 'review'},
+    capabilities()), /requires request.avoidModels/);
   assert.deepEqual(validate({request: {...review, avoidModels: []}, target: sol}).target, sol);
 
   const avoid = {...review, avoidModels: [sol.model]};
-  const input = {...toolInput({request: avoid}, opus), role: 'review'};
+  const input = {...toolInput({request: {...avoid, routing}}, opus), role: 'review'};
   assert.deepEqual(validateT3ToolInput(input, capabilities()).target, opus);
   assert.throws(() => validate({request: avoid, target: sol}), /explicit fallback/);
   assert.deepEqual(validate({request: avoid, target: sol,
@@ -189,43 +196,73 @@ test('promotion still needs policy evidence, including a prior tier above the fi
 });
 
 test('delegate_task requires first-line metadata and uses only the supplied runtime capabilities', () => {
-  const input = toolInput({request});
-  assert.deepEqual(validateT3ToolInput(input, capabilities()).target, luna);
+  const caps = capabilities();
+  const first = resolveT3Selection(liveRequest, caps).candidates[0].target;
+  const input = toolInput({request: liveRequest}, first);
+  assert.deepEqual(validateT3ToolInput(input, caps).target, first);
   assert.throws(() => validateT3ToolInput({...input, task: `Run tests.\n${input.task}`}, capabilities()), /Start the task/);
   assert.throws(() => validateT3ToolInput({...input, task: 'AI Office delegation: {'}, capabilities()), /Invalid.*JSON/);
   assert.throws(() => validateT3ToolInput(toolInput([]), capabilities()), /accepts only/);
-  assert.throws(() => validateT3ToolInput(toolInput({request, capabilities: capabilities()}), {providers: []}), /accepts only/);
+  assert.throws(() => validateT3ToolInput(toolInput({request: liveRequest, capabilities: caps}), {providers: []}), /accepts only/);
+  for (const legacy of [request, {...request, routing: {policyVersion: 1, role: 'TestExecutor'}}]) {
+    assert.throws(() => validateT3ToolInput(toolInput({request: legacy}), caps), /requires request.routing.policyVersion: 2/);
+  }
   assert.throws(() => validateT3ToolInput(input, {providers: []}), /No eligible/);
-  assert.throws(() => validateT3ToolInput(toolInput({request}, {...luna, options: {}}), capabilities()), /exact providerInstanceId, model and options/);
-  assert.throws(() => validateT3ToolInput(toolInput({request}, {...luna, driverKind: 'codex'}), capabilities()), /exact providerInstanceId, model and options/);
+  assert.throws(() => validateT3ToolInput(toolInput({request: liveRequest}, {...first, options: {}}), caps),
+    /exact providerInstanceId, model and options/);
+  assert.throws(() => validateT3ToolInput(toolInput({request: liveRequest}, {...first, driverKind: 'codex'}), caps),
+    /exact providerInstanceId, model and options/);
 });
 
-test('version 2 enforces the highest ranked exact target, server permissions and explicit transmission scope', () => {
-  const routing = {policyVersion: 2, role: 'TestExecutor', allowedProviderInstanceIds: ['codex-main', 'claude-team']};
-  const request = {taskType: 'run_tests', routing};
+test('version 2 enforces the highest ranked exact target across all eligible host providers', () => {
+  const request = liveRequest;
+  const {routing} = request;
   const caps = capabilities();
-  const {resolveT3Selection} = require('./t3-model-selection.cjs');
-  const [first, second] = resolveT3Selection(request, caps).candidates;
+  const {candidates: [first, second, third], routing: {allowedProviderInstanceIds}} = resolveT3Selection(request, caps);
+  assert.equal(new Set([first, second, third].map(candidate => candidate.driverKind)).size, 3);
   const run = (metadata, chosen = first.target) => validateT3ToolInput(toolInput(metadata, chosen), caps);
   assert.deepEqual(run({request}).target, first.target);
   assert.throws(() => run({request}, second.target), /first ranked/);
-  assert.throws(() => run({request, fallback: {tier: 'T1', reason: 'free form'}}, second.target), /first ranked/);
-  assert.throws(() => run({request: {...request, routing: {...routing, allowedProviderInstanceIds: undefined}}}), /explicit allowed/);
-  assert.throws(() => run({request: {...request, routing: {...routing, allowedProviderInstanceIds: []}}}), /No eligible/);
+  assert.throws(() => run({request, fallback: {tier: 'T1', reason: 'free form'}}, second.target), /accepts only/);
+  for (const ids of [[], ['codex-main'], [...allowedProviderInstanceIds, 'unknown']]) {
+    assert.throws(() => run({request: {...request, routing: {...routing, allowedProviderInstanceIds: ids}}}),
+      /must match the provider IDs/);
+  }
   const attempts = [{tier: first.tier, target: first.target, reason: 'unavailable', executionState: 'before_start',
     evidence: 'The provider refused the call during startup.'}];
   const retried = {...request, routing: {...routing, attempts}};
   assert.deepEqual(run({request: retried}, second.target).target, second.target);
   assert.throws(() => run({request: retried}, first.target), /exact providerInstanceId/);
-  caps.providers.find(provider => provider.providerInstanceId === second.target.providerInstanceId).canRunChildTask = false;
-  assert.throws(() => run({request: retried}, second.target), /No eligible/);
+  caps.providers.find(provider => provider.providerInstanceId === second.target.providerInstanceId).runtimeModes =
+    ['approval-required'];
+  assert.throws(() => run({request: retried}, second.target), /exact providerInstanceId/);
+  assert.deepEqual(run({request: retried}, third.target).target, third.target);
+});
+
+test('a live evidenced restriction preserves operator scope and selects only the requested provider', t => {
+  t.after(() => { delete process.env[operatorScopeKey]; });
+  const caps = capabilities();
+  const request = {...liveRequest, providerInstanceId: 'claude-team'};
+  const providerRestriction = {kind: 'user_requested', evidence: 'User specified Claude for these tests.'};
+  const run = (metadata, chosen = haiku) => validateT3ToolInput(toolInput(metadata, chosen), caps);
+  assert.throws(() => run({request}), /A provider restriction requires/);
+  assert.deepEqual(run({request, providerRestriction}).target, haiku);
+  assert.throws(() => run({request, providerRestriction}, luna), /exact providerInstanceId/);
+
+  process.env[operatorScopeKey] = 'codex-main';
+  assert.throws(() => run({request, providerRestriction}), /provider_not_allowed/);
+  const widening = {...request, routing: {...request.routing, allowedProviderInstanceIds: ['codex-main', 'claude-team']}};
+  assert.throws(() => run({request: widening, providerRestriction}), /must match the provider IDs/);
+  process.env[operatorScopeKey] = '';
+  assert.throws(() => run({request: liveRequest}, luna), /AI_OFFICE_ALLOWED_PROVIDER_INSTANCE_IDS/);
 });
 
 test('version 2 cannot use the implementing model on review or bypass review checks with a host role', () => {
-  const routing = {policyVersion: 2, role: 'Implementer', allowedProviderInstanceIds: ['codex-main']};
+  const routing = {policyVersion: 2, role: 'Implementer'};
   const request = {taskType: 'general_function', routing, avoidModels: []};
   const medium = {...sol, options: {reasoningEffort: 'medium'}};
   assert.throws(() => validate({request, role: 'review', target: medium}), /review routing role/);
-  const review = {...request, taskType: 'general_code_review', avoidModels: [medium.model]};
-  assert.throws(() => validate({request: review, role: 'review', target: medium}), /implementing_model/);
+  const review = {...request, taskType: 'general_code_review', avoidModels: [medium.model], providerInstanceId: 'codex-main'};
+  assert.throws(() => validate({request: review, role: 'review', target: medium,
+    providerRestriction: {kind: 'user_requested', evidence: 'User specified Codex.'}}), /implementing_model/);
 });
