@@ -240,23 +240,20 @@ function resolveT3Selection(request, capabilities, policy = require('./t3-model-
 
   const assessed = new Set();
   const profiles = policy.profiles.map((profile, priority) => {
-    const {driverKind, model, tier, rationale, reasoning, taskTypes,
-      autoSelectOnlyForPreferredTasks = false} = profile ?? {};
+    const {driverKind, model, tier, rationale, reasoning, taskTypes} = profile ?? {};
     if (!driverKinds.includes(driverKind) || !nonEmpty(model) || !nonEmpty(tier) || !Object.hasOwn(tiers, tier) ||
       !nonEmpty(rationale) ||
       (reasoning != null && (!nonEmpty(reasoning.id) || !nonEmpty(reasoning.value) || reasoning.value === NO_REASONING)) ||
-      (taskTypes !== undefined && (!Array.isArray(taskTypes) || !taskTypes.every(nonEmpty))) ||
-      typeof autoSelectOnlyForPreferredTasks !== 'boolean' || (autoSelectOnlyForPreferredTasks && !taskTypes?.length)) {
+      (taskTypes !== undefined && (!Array.isArray(taskTypes) || !taskTypes.every(nonEmpty)))) {
       throw new Error('Invalid T3 policy profile');
     }
     const reasoning_effort = reasoning?.value ?? null;
     const key = JSON.stringify([driverKind, model, reasoning_effort]);
     if (assessed.has(key)) throw new Error('A model and effort pair has more than one assessment for a driver');
     assessed.add(key);
-    const matchesTask = taskTypes != null && selection.taskTypes.some(task => taskTypes.includes(task));
-    const preferred = matchesTask || taskTypes?.includes(selection.similarTaskType) === true;
-    const taskIneligible = autoSelectOnlyForPreferredTasks && !matchesTask && selection.userOverride?.model !== model;
-    return {...profile, priority, reasoning_effort, preferred, taskIneligible};
+    const preferred = taskTypes != null && (selection.taskTypes.some(task => taskTypes.includes(task)) ||
+      taskTypes.includes(selection.similarTaskType));
+    return {...profile, priority, reasoning_effort, preferred};
   });
 
   const {inheritedProviderInstanceId, runtimeMode} = capabilities;
@@ -300,7 +297,6 @@ function resolveT3Selection(request, capabilities, policy = require('./t3-model-
         providerExclusion || excluded.has(instanceId) ? 'provider_unavailable' : undefined;
       let exclusionReason = instanceExclusion ??
         (supportsProfile(provider.models, profile) ? undefined : 'runtime_unsupported');
-      if (!exclusionReason && profile.taskIneligible) exclusionReason = 'task_type_not_eligible';
       const instanceProfile = {...profile, providerInstanceId: instanceId, inherited};
       if (routing && !exclusionReason) exclusionReason = routingExclusion(instanceProfile, routing, avoided);
       providerProfiles.push({...instanceProfile, exclusionReason});

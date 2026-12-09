@@ -270,7 +270,7 @@ test('version 2 cannot use the implementing model on review or bypass review che
 test('live reviewer guard accepts cross-company targets and rejects same-company model overrides', () => {
   const caps = capabilities();
   const routing = {policyVersion: 2, role: 'Reviewer', workSize: 'M'};
-  const request = {taskType: 'general_code_review', routing, avoidModels: ['claude-fable-5-2']};
+  const request = {taskType: 'general_code_review', routing, avoidModels: ['claude-opus-5-5']};
   const run = (request, chosen) => validateT3ToolInput({...toolInput({request}, chosen), role: 'review'}, caps);
   const selected = resolveT3Selection(request, caps).candidates[0].target;
   assert.notEqual(selected.providerInstanceId, 'claude-team');
