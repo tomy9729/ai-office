@@ -264,5 +264,21 @@ test('version 2 cannot use the implementing model on review or bypass review che
   assert.throws(() => validate({request, role: 'review', target: medium}), /review routing role/);
   const review = {...request, taskType: 'general_code_review', avoidModels: [medium.model], providerInstanceId: 'codex-main'};
   assert.throws(() => validate({request: review, role: 'review', target: medium,
-    providerRestriction: {kind: 'user_requested', evidence: 'User specified Codex.'}}), /implementing_model/);
+    providerRestriction: {kind: 'user_requested', evidence: 'User specified Codex.'}}), /implementing_provider_family/);
+});
+
+test('live reviewer guard accepts cross-company targets and rejects same-company model overrides', () => {
+  const caps = capabilities();
+  const routing = {policyVersion: 2, role: 'Reviewer', workSize: 'M'};
+  const request = {taskType: 'general_code_review', routing, avoidModels: ['claude-fable-5-2']};
+  const run = (request, chosen) => validateT3ToolInput({...toolInput({request}, chosen), role: 'review'}, caps);
+  const selected = resolveT3Selection(request, caps).candidates[0].target;
+  assert.notEqual(selected.providerInstanceId, 'claude-team');
+  assert.deepEqual(run(request, selected).target, selected);
+
+  const sonnet = target('claude-team', 'claude-sonnet-5-5', 'effort', 'medium');
+  const userOverride = {model: sonnet.model, evidence: 'User requested Sonnet.'};
+  assert.throws(() => run({...request, userOverride}, sonnet), /implementing_provider_family/);
+  assert.throws(() => run({...request, avoidModels: ['unrecognized-implementation']}, selected),
+    /implementation_family_unknown/);
 });

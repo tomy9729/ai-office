@@ -33,6 +33,7 @@ function capabilities() {
         claudeModel('claude-haiku-5-5', 'low', 'medium'),
         claudeModel('claude-sonnet-5-5', 'medium'),
         claudeModel('claude-opus-5-5', 'high', 'max'),
+        claudeModel('claude-fable-5-2', 'xhigh'),
       ]),
       provider('gemini-main', 'antigravity', [
         geminiModel('gemini-4-hydrogen', 'low', 'medium', 'high', 'xhigh'),
@@ -248,7 +249,7 @@ test('empty T3 selections distinguish policy, provider, runtime and tier exclusi
     }
     if (executable.length) assert.ok(result.alternatives.length);
   };
-  check({taskType, userOverride: {model: 'claude-fable-5-2', evidence}}, 'not_in_policy');
+  check({taskType, userOverride: {model: 'unassessed-model', evidence}}, 'not_in_policy');
   const opus = {model: 'claude-opus-5-5', reasoning_effort: 'xhigh', evidence};
   check({taskType, userOverride: opus}, 'not_in_policy');
   const status = resolve({taskType: 'git_status', userOverride: opus}, caps);
@@ -372,6 +373,88 @@ test('version 2 scores only the classified tier with configurable job weights, t
   assert.equal(resolveT3Selection(impl, capabilities(), policy).candidates[0].driverKind, 'claudeAgent');
 });
 
+test('Fable is preferred for the two scoped T5 tasks in v2 and legacy routing', () => {
+  const fable = target('claude-team', 'claude-fable-5-2', {effort: 'xhigh'});
+  for (const [taskType, role] of [
+    ['core_architecture_change', 'Implementer'],
+    ['project_wide_redesign', 'Specialist'],
+  ]) {
+    const result = resolve(v2(taskType, role));
+    assert.equal(result.selectedTier, 'T5');
+    assert.deepEqual(result.candidates[0].target, fable);
+    assert.ok(result.candidates[0].scoreBreakdown.taskFit > 0);
+    assert.deepEqual(targets(resolve({taskType}))[0], fable);
+  }
+});
+
+test('Fable requires a scoped task or an explicit exact model request', () => {
+  const model = 'claude-fable-5-2';
+  for (const taskType of ['system_architecture_design', 'related_multi_file_change', 'wide_change_strategy']) {
+    assert.ok(targets(resolve(v2(taskType, 'Planner'))).every(candidate => candidate.model !== model));
+    assert.ok(targets(resolve({taskType})).every(candidate => candidate.model !== model));
+  }
+  const strategy = resolve(v2('wide_change_strategy', 'Planner'));
+  assert.deepEqual(strategy.candidates[0].target, target('gemini-main', 'gemini-4-neon', {thought_level: 'high'}));
+
+  const taskType = 'system_architecture_design';
+  const userOverride = {model, evidence: 'User requested the exact model'};
+  const fable = target('claude-team', model, {effort: 'xhigh'});
+  for (const request of [{taskType, userOverride}, v2(taskType, 'Implementer', {}, {userOverride})]) {
+    const result = resolve(request);
+    assert.equal(result.selectedTier, 'T5');
+    assert.deepEqual(targets(result), [fable]);
+  }
+
+  const analogous = v2('unregistered_architecture_task', 'Implementer', {}, {similarTaskType: 'core_architecture_change'});
+  assert.equal(resolve(analogous).selectedTier, 'T5');
+  assert.ok(targets(resolve(analogous)).every(candidate => candidate.model !== model));
+});
+
+test('Fable falls back when the host lacks the exact model or xhigh effort', () => {
+  const request = v2('core_architecture_change', 'Implementer');
+  const caps = capabilities();
+  const claude = caps.providers.find(item => item.driverKind === 'claudeAgent');
+  claude.models = claude.models.filter(item => item.id !== 'claude-fable-5-2');
+  const missingModel = targets(resolve(request, caps));
+  assert.equal(missingModel.length, 3);
+  assert.ok(missingModel.some(candidate => candidate.model === 'claude-opus-5-5'));
+  claude.models.push(claudeModel('claude-fable-5-2', 'high'));
+  assert.deepEqual(targets(resolve(request, caps)), missingModel);
+});
+
+test('Fable task restrictions preserve host scope and explain an empty selection', () => {
+  const caps = capabilities();
+  const claude = caps.providers.find(item => item.driverKind === 'claudeAgent');
+  claude.models = [claudeModel('claude-fable-5-2', 'xhigh')];
+  const taskType = 'system_architecture_design';
+  const providerInstanceId = claude.providerInstanceId;
+  const result = resolve(v2(taskType, 'Implementer', {}, {providerInstanceId}), caps);
+  assert.ok(result.routing.allowedProviderInstanceIds.includes(providerInstanceId));
+  const diagnostic = {
+    model: 'claude-fable-5-2', tier: 'T5', reasoning_effort: 'xhigh', providerInstanceId, reason: 'task_type_not_eligible',
+  };
+  for (const selection of [result, resolve({taskType, providerInstanceId}, caps)]) {
+    assert.deepEqual(selection.candidates, []);
+    assert.ok(selection.exclusions.some(item => item.reason === diagnostic.reason));
+    assert.deepEqual(selection.exclusions.find(item => item.model === diagnostic.model), diagnostic);
+  }
+});
+
+test('an automatic task restriction requires a boolean and nonempty task types when enabled', () => {
+  const policy = structuredClone(require('./t3-model-policy.json'));
+  const fable = policy.profiles.find(profile => profile.model === 'claude-fable-5-2');
+  const request = v2('core_architecture_change', 'Implementer');
+  for (const flag of [null, 'true']) {
+    fable.autoSelectOnlyForPreferredTasks = flag;
+    assert.throws(() => resolveT3Selection(request, capabilities(), policy), /Invalid T3 policy profile/);
+  }
+  fable.autoSelectOnlyForPreferredTasks = true;
+  for (const taskTypes of [undefined, []]) {
+    fable.taskTypes = taskTypes;
+    assert.throws(() => resolveT3Selection(request, capabilities(), policy), /Invalid T3 policy profile/);
+  }
+});
+
 test('ties ignore inventory order and inherited provider and rank the same exact target deterministically', () => {
   const caps = capabilities();
   const extra = {...caps.providers[0], providerInstanceId: 'codex-backup'};
@@ -463,11 +546,74 @@ test('scope, observed capacity and review independence narrow the eligible runti
   assert.ok(resolve(review).candidates.every(c => c.target.providerInstanceId !== 'codex-main'));
   const backup = {...caps.providers[0], canRunChildTask: true, providerInstanceId: 'codex-backup'};
   caps.providers = [backup];
-  assert.equal(resolve(review, caps).routing.reviewCoverage, 'same_family_only');
-  const excluded = {...review, avoidModels: ['gpt-6.2-sol']};
-  assert.deepEqual(resolve(excluded, caps).candidates, []);
+  const excluded = resolve(review, caps);
+  assert.equal(excluded.routing.reviewCoverage, 'no_eligible_target');
+  assert.deepEqual(excluded.candidates, []);
+  assert.ok(excluded.exclusions.some(item =>
+    item.providerInstanceId === 'codex-backup' && item.reason === 'implementing_provider_family'));
   assert.throws(() => resolve(v2('deep_important_code_review', 'Reviewer', {workSize: 'XL'}, {avoidModels: []})),
     /implementationProviderInstanceIds/);
+});
+
+test('Reviewer and classified code review require a different company at small and medium sizes', () => {
+  const caps = capabilities();
+  const claude = caps.providers.find(item => item.driverKind === 'claudeAgent');
+  caps.providers.push({...claude, providerInstanceId: 'claude-backup'});
+  const requests = [
+    v2('general_code_review', 'Reviewer', {workSize: 'S'}, {avoidModels: ['claude-fable-5-2']}),
+    v2('deep_important_code_review', 'Reviewer', {workSize: 'M'}, {avoidModels: ['claude-fable-5-2']}),
+    v2('general_code_review', 'QA', {workSize: 'M', implementationProviderInstanceIds: ['claude-team']}, {avoidModels: []}),
+    v2('unregistered_review', 'Implementer', {workSize: 'XS', implementationProviderInstanceIds: ['claude-team']},
+      {similarTaskType: 'general_code_review', avoidModels: []}),
+    v2('general_function', 'Reviewer', {workSize: 'L', implementationProviderInstanceIds: ['claude-team']}, {avoidModels: []}),
+  ];
+  for (const request of requests) {
+    const result = resolve(request, caps);
+    assert.equal(result.routing.reviewCoverage, 'independent_family');
+    assert.ok(result.routing.allowedProviderInstanceIds.includes('claude-backup'));
+    assert.ok(result.candidates.length > 0);
+    assert.ok(result.candidates.every(candidate => candidate.driverKind !== 'claudeAgent'));
+  }
+});
+
+test('review resolves runtime model evidence and blocks only when supplied evidence identifies no company', () => {
+  const caps = capabilities();
+  const claude = caps.providers.find(item => item.driverKind === 'claudeAgent');
+  const model = 'runtime-only-implementation';
+  claude.models.push(claudeModel(model, 'high'));
+  const review = v2('general_code_review', 'Reviewer', {workSize: 'M'}, {avoidModels: [model]});
+
+  const known = resolve(review, caps);
+  assert.equal(known.routing.reviewCoverage, 'independent_family');
+  assert.ok(known.candidates.every(candidate => candidate.driverKind !== 'claudeAgent'));
+
+  const unknownInstance = {...review.routing, implementationProviderInstanceIds: ['gone']};
+  const partial = resolve({...review, routing: unknownInstance}, caps);
+  assert.deepEqual(targets(partial), targets(known));
+
+  for (const unavailable of [review, {...review, routing: unknownInstance, avoidModels: []}]) {
+    const unresolved = resolve(unavailable);
+    assert.equal(unresolved.routing.reviewCoverage, 'implementation_family_unknown');
+    assert.deepEqual(unresolved.candidates, []);
+    assert.ok(unresolved.exclusions.every(item => item.reason === 'implementation_family_unknown'));
+  }
+  const human = resolve({...review, avoidModels: []});
+  assert.equal(human.routing.reviewCoverage, 'implementation_family_unknown');
+  assert.ok(human.candidates.length > 0);
+});
+
+test('QA verification retains same-family fallback and XL coverage on non-review tasks', () => {
+  const caps = capabilities();
+  const [codex] = caps.providers;
+  caps.providers = [codex, {...codex, providerInstanceId: 'codex-backup'}];
+  const review = v2('general_function', 'QA',
+    {workSize: 'XL', implementationProviderInstanceIds: ['codex-main']}, {avoidModels: ['gpt-6-luna']});
+  const result = resolve(review, caps);
+  assert.equal(result.routing.reviewCoverage, 'same_family_only');
+  assert.deepEqual(targets(result), [target('codex-backup', 'gpt-6.2-sol', {reasoningEffort: 'medium'})]);
+  const medium = {...review, routing: {policyVersion: 2, role: 'QA', workSize: 'M'}};
+  assert.equal(resolve(medium, caps).routing.reviewCoverage, null);
+  assert.equal(resolve(medium, caps).candidates.length, 2);
 });
 
 test('attempts enforce exact targets, scoped failures, terminal outcomes and the three-call limit', () => {

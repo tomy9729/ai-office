@@ -111,24 +111,37 @@ function prepareRouting(request, selection, policy, profiles, providers, allowed
     }
     signals.set(signal.providerInstanceId, signal);
   }
-  const review = ['Reviewer', 'QA'].includes(role) || [...selection.taskTypes, selection.similarTaskType]
+  const strictReview = role === 'Reviewer' || [...selection.taskTypes, selection.similarTaskType]
     .some(type => reviewTypes.includes(type));
+  const review = strictReview || role === 'QA';
   if (review && !Array.isArray(request.avoidModels)) throw new Error('Review routing requires request.avoidModels.');
+  const implementingDrivers = new Set(profiles.filter(profile => request.avoidModels?.includes(profile.model))
+    .map(profile => profile.driverKind));
+  const runtimeModelIds = strictReview
+    ? request.avoidModels.filter(model => !profiles.some(profile => profile.model === model))
+    : [];
+  for (const provider of providers) {
+    if (strictReview && !driverKinds.includes(provider.driverKind)) continue;
+    if (implementationProviderInstanceIds.includes(provider.providerInstanceId) ||
+        (Array.isArray(provider.models) && provider.models.some(model => runtimeModelIds.includes(model?.id)))) {
+      implementingDrivers.add(provider.driverKind);
+    }
+  }
   if (review && routing.workSize === 'XL' && routing.implementationProviderInstanceIds === undefined) {
     throw new Error('XL review requires implementationProviderInstanceIds, or [] if none are known.');
   }
-  const implementingDrivers = new Set(profiles.filter(profile => request.avoidModels?.includes(profile.model))
-    .map(profile => profile.driverKind));
-  for (const provider of providers) {
-    if (implementationProviderInstanceIds.includes(provider.providerInstanceId)) implementingDrivers.add(provider.driverKind);
-  }
+  const unresolvedImplementationFamily = strictReview && !implementingDrivers.size &&
+    (request.avoidModels.length > 0 || implementationProviderInstanceIds.length > 0);
   const attempts = validateAttempts(request, selection, policy, profiles, providers);
-  return {role, review, attempts, signals, implementingDrivers, implementationProviderInstanceIds,
+  return {role, review, strictReview, attempts, signals, implementingDrivers, implementationProviderInstanceIds,
+    unresolvedImplementationFamily,
     workSize: routing.workSize ?? null};
 }
 
 function routingExclusion(profile, routing, avoided) {
-  const {providerInstanceId, model} = profile;
+  const {providerInstanceId, model, driverKind} = profile;
+  if (routing.unresolvedImplementationFamily) return 'implementation_family_unknown';
+  if (routing.strictReview && routing.implementingDrivers.has(driverKind)) return 'implementing_provider_family';
   if (routing.review && avoided.has(model)) return 'implementing_model';
   if (routing.review && routing.workSize === 'XL' && routing.implementationProviderInstanceIds.includes(providerInstanceId)) {
     return 'implementing_instance';
@@ -227,20 +240,23 @@ function resolveT3Selection(request, capabilities, policy = require('./t3-model-
 
   const assessed = new Set();
   const profiles = policy.profiles.map((profile, priority) => {
-    const {driverKind, model, tier, rationale, reasoning, taskTypes} = profile ?? {};
+    const {driverKind, model, tier, rationale, reasoning, taskTypes,
+      autoSelectOnlyForPreferredTasks = false} = profile ?? {};
     if (!driverKinds.includes(driverKind) || !nonEmpty(model) || !nonEmpty(tier) || !Object.hasOwn(tiers, tier) ||
       !nonEmpty(rationale) ||
       (reasoning != null && (!nonEmpty(reasoning.id) || !nonEmpty(reasoning.value) || reasoning.value === NO_REASONING)) ||
-      (taskTypes !== undefined && (!Array.isArray(taskTypes) || !taskTypes.every(nonEmpty)))) {
+      (taskTypes !== undefined && (!Array.isArray(taskTypes) || !taskTypes.every(nonEmpty))) ||
+      typeof autoSelectOnlyForPreferredTasks !== 'boolean' || (autoSelectOnlyForPreferredTasks && !taskTypes?.length)) {
       throw new Error('Invalid T3 policy profile');
     }
     const reasoning_effort = reasoning?.value ?? null;
     const key = JSON.stringify([driverKind, model, reasoning_effort]);
     if (assessed.has(key)) throw new Error('A model and effort pair has more than one assessment for a driver');
     assessed.add(key);
-    const preferred = taskTypes != null && (selection.taskTypes.some(task => taskTypes.includes(task)) ||
-      taskTypes.includes(selection.similarTaskType));
-    return {...profile, priority, reasoning_effort, preferred};
+    const matchesTask = taskTypes != null && selection.taskTypes.some(task => taskTypes.includes(task));
+    const preferred = matchesTask || taskTypes?.includes(selection.similarTaskType) === true;
+    const taskIneligible = autoSelectOnlyForPreferredTasks && !matchesTask && selection.userOverride?.model !== model;
+    return {...profile, priority, reasoning_effort, preferred, taskIneligible};
   });
 
   const {inheritedProviderInstanceId, runtimeMode} = capabilities;
@@ -284,6 +300,7 @@ function resolveT3Selection(request, capabilities, policy = require('./t3-model-
         providerExclusion || excluded.has(instanceId) ? 'provider_unavailable' : undefined;
       let exclusionReason = instanceExclusion ??
         (supportsProfile(provider.models, profile) ? undefined : 'runtime_unsupported');
+      if (!exclusionReason && profile.taskIneligible) exclusionReason = 'task_type_not_eligible';
       const instanceProfile = {...profile, providerInstanceId: instanceId, inherited};
       if (routing && !exclusionReason) exclusionReason = routingExclusion(instanceProfile, routing, avoided);
       providerProfiles.push({...instanceProfile, exclusionReason});
@@ -301,8 +318,9 @@ function resolveT3Selection(request, capabilities, policy = require('./t3-model-
     const {role, workSize, attempts} = routing;
     const ranked = rankCandidates(candidates, selection, routing, policy.routing);
     let reviewCoverage = null;
-    if (routing.review && workSize === 'XL') {
-      if (!ranked.length) reviewCoverage = 'no_eligible_target';
+    if (routing.strictReview || (routing.review && workSize === 'XL')) {
+      if (routing.strictReview && !routing.implementingDrivers.size) reviewCoverage = 'implementation_family_unknown';
+      else if (!ranked.length) reviewCoverage = 'no_eligible_target';
       else if (!routing.implementingDrivers.size) reviewCoverage = 'implementation_family_unknown';
       else reviewCoverage = routing.implementingDrivers.has(ranked[0].driverKind) ? 'same_family_only' : 'independent_family';
     }
