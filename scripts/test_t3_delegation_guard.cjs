@@ -13,7 +13,8 @@ const target = (providerInstanceId, model, option, value) => ({
 });
 const luna = target('codex-main', 'gpt-6-luna', 'reasoningEffort', 'low');
 const haiku = target('claude-team', 'claude-haiku-5-5', 'effort', 'low');
-const hydrogen = target('gemini-main', 'gemini-4-hydrogen', 'thought_level', 'medium');
+const hydrogen = target('gemini-main', 'gemini-4-hydrogen', 'thought_level', 'low');
+const carbon = target('gemini-main', 'gemini-4-carbon', 'thought_level', 'medium');
 const sol = target('codex-main', 'gpt-6.2-sol', 'reasoningEffort', 'high');
 const request = {taskType: 'run_tests'};
 const liveRequest = {...request, routing: {policyVersion: 2, role: 'TestExecutor'}};
@@ -28,7 +29,8 @@ function capabilities() {
     provider('codex-main', 'codex', 'reasoningEffort', {'gpt-6-luna': ['low', 'medium'], 'gpt-6.2-sol': ['medium', 'high']}),
     provider('claude-team', 'claudeAgent', 'effort', {'claude-haiku-5-5': ['low', 'medium'],
       'claude-sonnet-5-5': ['medium'], 'claude-opus-5-5': ['high']}),
-    provider('gemini-main', 'antigravity', 'thought_level', {'gemini-4-hydrogen': ['low', 'medium', 'high']}),
+    provider('gemini-main', 'antigravity', 'thought_level', {'gemini-4-hydrogen': ['low', 'medium', 'high'],
+      'gemini-4-carbon': ['medium'], 'gemini-4-neon': ['medium']}),
   ]};
 }
 
@@ -55,14 +57,14 @@ test('the runtime provider, model and exact reasoning options must match a candi
 
 test('task preference is honored and a lower-priority target needs same-tier fallback evidence', () => {
   const search = {request: {taskType: 'find_symbol_usage'}};
-  assert.deepEqual(validate({...search, target: hydrogen}).target, hydrogen);
+  assert.deepEqual(validate({...search, target: carbon}).target, carbon);
   const codex = {...luna, options: {reasoningEffort: 'medium'}};
   for (const fallback of [undefined, {tier: 'T1', reason: 'Workspace permission'}, {tier: 'T2', reason: '  '}]) {
     assert.throws(() => validate({...search, target: codex, fallback}), /explicit fallback/);
   }
   const fallback = {tier: 'T2', reason: 'The preferred search provider lacks access to the private workspace.'};
   assert.deepEqual(validate({...search, target: codex, fallback}).target, codex);
-  assert.throws(() => validate({...search, target: hydrogen, fallback}), /requires a skipped candidate or a retry/);
+  assert.throws(() => validate({...search, target: carbon, fallback}), /requires a skipped candidate or a retry/);
 });
 
 test('the delegation guard enforces the planning target and same-tier fallback', () => {
@@ -118,10 +120,9 @@ test('a quota retry keeps the policy tier and needs a fallback reason', () => {
   const caps = capabilities();
   caps.providers.shift();
   assert.deepEqual(validate({...retry, fallback, capabilities: caps}).target, haiku);
-  const gemini = {...hydrogen, options: {thought_level: 'low'}};
-  assert.throws(() => validate({...retry, target: gemini}), /explicit fallback/);
-  assert.deepEqual(validate({...retry, target: gemini, fallback: {tier: 'T1',
-    reason: 'Codex rejected the call before launch and Claude cannot read the fixture.'}}).target, gemini);
+  assert.throws(() => validate({...retry, target: hydrogen}), /explicit fallback/);
+  assert.deepEqual(validate({...retry, target: hydrogen, fallback: {tier: 'T1',
+    reason: 'Codex rejected the call before launch and Claude cannot read the fixture.'}}).target, hydrogen);
   assert.throws(() => validate({...retry, request: {...retry.request, retryTier: 'T2'}, fallback}), /No eligible/);
 });
 

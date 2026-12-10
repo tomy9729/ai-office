@@ -49,8 +49,8 @@ const targets = result => result.candidates.map(candidate => candidate.target);
 test('T1 through T5 preserve the task grade and emit the exact provider model and option', () => {
   const matrix = [
     ['git_commit', 'T1', 'gpt-6-luna', 'low', 'claude-haiku-5-5', 'low', 'gemini-4-hydrogen', 'low'],
-    ['fix_import', 'T2', 'gpt-6-luna', 'medium', 'claude-haiku-5-5', 'medium', 'gemini-4-hydrogen', 'medium'],
-    ['general_function', 'T3', 'gpt-6.2-sol', 'medium', 'claude-sonnet-5-5', 'medium', 'gemini-4-hydrogen', 'high'],
+    ['fix_import', 'T2', 'gpt-6-luna', 'medium', 'claude-haiku-5-5', 'medium', 'gemini-4-carbon', 'medium'],
+    ['general_function', 'T3', 'gpt-6.2-sol', 'medium', 'claude-sonnet-5-5', 'medium', 'gemini-4-neon', 'medium'],
     ['related_multi_file_change', 'T4', 'gpt-6.2-sol', 'high', 'claude-opus-5-5', 'high', 'gemini-4-carbon', 'high'],
     ['system_architecture_design', 'T5', 'gpt-6.2-astra', 'high', 'claude-opus-5-5', 'max', 'gemini-4-neon', 'high'],
   ];
@@ -365,11 +365,13 @@ test('version 2 scores only the classified tier with configurable job weights, t
     assert.ok(result.candidates.every(candidate => candidate.tier === 'T1'));
   }
   const search = resolve(v2('find_symbol_usage', 'Explorer'));
-  assert.equal(search.candidates[0].driverKind, 'antigravity');
+  assert.deepEqual(search.candidates[0].target, target('gemini-main', 'gemini-4-carbon', {thought_level: 'medium'}));
   assert.ok(search.candidates[0].scoreBreakdown.taskFit > 0);
   const policy = structuredClone(require('./t3-model-policy.json'));
   policy.routing.taskWeights.general_function = {roleFit: 0, context: 100, toolUse: 0, speed: 0, efficiency: 0};
-  assert.equal(resolveT3Selection(impl, capabilities(), policy).candidates[0].driverKind, 'claudeAgent');
+  const [first, second, third] = resolveT3Selection(impl, capabilities(), policy).candidates;
+  assert.deepEqual([first.driverKind, second.driverKind].sort(), ['antigravity', 'claudeAgent']);
+  assert.ok(first.score === second.score && second.score > third.score);
 });
 
 test('T5 architecture tasks use Opus max as the Claude candidate even when Fable is advertised', () => {
