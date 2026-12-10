@@ -9,7 +9,7 @@ AI Office는 대표(User)의 요청을 업무 조율자(Main)가 분석하고 �
 
 Role/Concept은 직무, Model은 모델과 수행 역량이며 독립적으로 선택합니다. Team은 원팀, Skill/Plugin은 업무 도구와 전문 업무 지식, AGENTS.md는 프로젝트 규칙입니다. Plan은 작업 계획, Delegation은 업무 배정, Review는 리뷰, QA는 검증, Report는 업무 보고, Decision log는 의사결정 기록, Core는 운영 규칙입니다.
 
-Main은 요구사항 확정·사용자 질문과 답변 중계, 코드 읽기, 계획, 영향 판단, 역할·모델 선택, 결과 통합과 업무 완료 기준 확인을 맡습니다. 증거 기반 최종 품질 판단은 QA가 담당합니다. 코드 수정과 test/lint/typecheck/build/commit 실행은 Sub Agent에 맡깁니다. 작은 일은 필요한 한 명만 쓰며 독립 작업에 병렬 이득이 있을 때만 여러 명을 씁니다.
+Main은 요구사항 확정·사용자 질문과 답변 중계, 코드 읽기, 계획, 영향 판단, 역할·모델 선택, 결과 통합과 업무 완료 기준 확인을 맡습니다. 증거 기반 최종 품질 판단은 QA가 담당합니다. 코드 수정과 test/lint/typecheck/build/commit 실행은 Sub Agent에 맡깁니다. 모든 개발 변경에 Implementer, 독립 Reviewer, TestPlanner, TestExecutor를 각각 배정합니다. 추가 역할과 병렬 실행은 범위와 위험을 고려해 선택합니다.
 
 | Role / 직무 | 책임 |
 |---|---|
@@ -32,9 +32,9 @@ Main은 요구사항 확정·사용자 질문과 답변 중계, 코드 읽기, �
 
 ## Workflow와 Execution Plan
 
-모든 개발 변경은 목표·완료 기준 확인(Planner Gate) → 기존 구현·흐름·영향 확인 → 구현 → 위험에 맞는 리뷰·검증과 프로젝트 필수 검사 → Main 최종 확인·보고 순서로 진행합니다. 프로젝트 AGENTS.md와 적용한 전문 Skill의 필수 검사 규칙을 우선 적용합니다.
+실행 모드의 개발 변경은 문구·설정·문서·Core 변경을 포함해 난이도와 관계없이 목표·완료 기준 확인(Planner Gate) → 기존 구현·흐름·영향 확인 → Implementer 구현 → 독립 Reviewer 검토와 필요한 수정·재검토 → TestExecutor가 리뷰를 마친 최종 버전에서 TestPlanner의 승인된 계획 실행 → Main 최종 확인·보고 순서로 진행합니다. 프로젝트 AGENTS.md와 적용한 전문 Skill의 필수 검사 규칙을 우선 적용합니다.
 
-방법과 완료 기준이 정해진 기계적 요청은 Main이 PLANNER_PASS로 통과시킵니다. 범위가 제한되어도 접근·순서·검증을 정해야 하면 Planner에 `simple_execution_plan`(T2)으로 위임하고, 복잡한 계획은 실제 작업 유형에 따라 T3 이상으로 위임합니다. 드러나지 않은 사용자 결정이 결과를 크게 바꿀 수 있으면 선택적으로 Questioner를 배정하며 Planner와 병렬로 실행할 수 있습니다. 중요한 질문은 Main이 다른 담당자의 완료를 기다리지 않고 즉시 사용자에게 전달합니다. NEED_INFO는 의존 단계만 보류하며 독립적인 읽기 작업은 계속합니다. READY 실행 명세, 질문 중계와 재질문 예시는 [Planner 운영](references/planner.md), 필수 경계는 [Planner Gate](SKILL.md#planner-gate)를 따릅니다. Planner 상태는 기존 업무·전체 metadata와 분리합니다. 업무량과 내부 배정 전략을 독립적으로 판단합니다. Main은 구현 난이도·영향 범위·불확실성·실패 위험을 각각 1~3점으로 판단해 LOW/MEDIUM/HIGH 전략을 선택하고, 실패 위험 3점은 합계와 무관하게 HIGH로 처리합니다. 점수는 내부 판단에만 쓰며 기존 필수 검증·독립성과 모델 선택 기준을 유지합니다. Explorer의 근거는 Main을 통해 필요한 후속 역할에 전달하고, 부족하거나 변경으로 무효화된 부분만 추가 확인합니다. 방법과 완료 기준이 확정된 저위험 변경은 `PLANNER_PASS` 후 Implementer 한 명이 구현하고 자체 확인할 수 있습니다. UI 상호작용·통합·환경 의존 동작에는 실행 검증을 적용합니다. 복잡하거나 고위험인 변경은 필요한 조사·실패 분석·독립 리뷰·검증 역할을 배정하고 독립 작업을 병렬화합니다. TestPlanner·TestExecutor·QA는 위험에 따라 선택하고 각 역할의 책임을 유지합니다. 최소 절차·독립 리뷰·QA 선택 기준은 [SKILL.md](SKILL.md#최소-절차와-검증-선택), 팀 예시는 [teams.md](references/teams.md)를 참고합니다.
+방법과 완료 기준이 정해진 기계적 요청은 Main이 PLANNER_PASS로 통과시킵니다. 범위가 제한되어도 접근·순서·검증을 정해야 하면 Planner에 `simple_execution_plan`(T2)으로 위임하고, 복잡한 계획은 실제 작업 유형에 따라 T3 이상으로 위임합니다. 드러나지 않은 사용자 결정이 결과를 크게 바꿀 수 있으면 선택적으로 Questioner를 배정하며 Planner와 병렬로 실행할 수 있습니다. 중요한 질문은 Main이 다른 담당자의 완료를 기다리지 않고 즉시 사용자에게 전달합니다. NEED_INFO는 의존 단계만 보류하며 독립적인 읽기 작업은 계속합니다. READY 실행 명세, 질문 중계와 재질문 예시는 [Planner 운영](references/planner.md), 필수 경계는 [Planner Gate](SKILL.md#planner-gate)를 따릅니다. Planner 상태는 기존 업무·전체 metadata와 분리합니다. 업무량과 내부 배정 전략을 독립적으로 판단합니다. Main은 구현 난이도·영향 범위·불확실성·실패 위험을 각각 1~3점으로 판단해 LOW/MEDIUM/HIGH 전략을 선택하고, 실패 위험 3점은 합계와 무관하게 HIGH로 처리합니다. 점수는 내부 판단에만 쓰며 기존 필수 검증·독립성과 모델 선택 기준을 유지합니다. Explorer의 근거는 Main을 통해 필요한 후속 역할에 전달하고, 부족하거나 변경으로 무효화된 부분만 추가 확인합니다. 저위험 변경은 기존 검사나 변경 결과를 확인하는 실행 검사 한 건으로 검증 계획을 간결하게 작성할 수 있습니다. 실행 수단이 없으면 차단 사유를 보고합니다. 실행 중 변경으로 인한 결함이 확인되면 수정·재검토를 거쳐 최종 검사를 다시 실행합니다. 복잡하거나 고위험인 변경은 필요한 조사·실패 분석·QA를 추가하고 독립 작업을 병렬화합니다. 최소 절차·독립 리뷰·QA 선택 기준은 [SKILL.md](SKILL.md#최소-절차와-검증-선택), 팀 예시는 [teams.md](references/teams.md)를 참고합니다.
 
 Plan Mode 최종 계획은 `<proposed_plan>` 안의 `AI OFFICE · WORK ORDER`로 작성합니다. 크기에 맞는 양식은 [templates.md](references/templates.md#plan-mode-업무-계획서), 실행 경계와 선택 규칙은 [SKILL.md](SKILL.md#plan-mode-업무-계획서)가 원본입니다.
 
@@ -75,7 +75,7 @@ T3 배정에 제공자 계열·난이도·정책 버전·시도 사유와 실제
 
 ## 변경 이력
 
-미출시 MINOR에서는 T3 Code 라우팅 v2, 승인된 제공자와 리뷰 독립성 필터, 확인된 실패에 대한 제한된 재시도, Report의 배정 관측값을 추가합니다. 기존 T3 요청과 이전 Report는 계속 읽습니다.
+미출시 MINOR에서는 T3 Code 라우팅 v2, 승인된 제공자와 리뷰 독립성 필터, 확인된 실패에 대한 제한된 재시도, Report의 배정 관측값을 추가합니다. 모든 개발 변경에 위임 구현, 독립 리뷰와 필요한 수정·재검토, 최종 버전 실행 검증을 적용합니다. 기존 T3 요청과 이전 Report는 계속 읽습니다.
 
 1.0.1은 Codex V2에서 암호화되는 배정 메시지 대신 생성 인자의 평문 작업 이름에서 계층 정책을 확인합니다.
 
