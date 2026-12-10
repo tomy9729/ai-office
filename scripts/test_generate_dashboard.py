@@ -80,6 +80,7 @@ estimated_md: 1
         self.assertEqual(week["count"], 4)
         self.assertEqual(week["average_md"], 1)
         self.assertEqual(data["periods"]["current"]["summary"]["count"], 6)
+        self.assertEqual(data["t3_provider_weights"], {"codex": 35, "claudeAgent": 40, "antigravity": 25})
         current = self.root / "Dashboard" / "Current" / "index.html"
         output = current.read_text(encoding="utf-8")
         self.assertNotIn("</script><img", output)

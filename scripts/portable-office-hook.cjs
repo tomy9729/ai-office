@@ -118,7 +118,7 @@ function sessionContext(platform) {
     context.push(
       'T3 Code의 AI Office 배정은 `delegate_task`를 사용합니다. AI Office 설치 checkout에서 `node scripts/t3-model-selection.cjs -`를 실행합니다. ' +
       '표준 입력 JSON에 `request`와 `orchestrator_capabilities`의 전체 응답인 `capabilities`를 넣고 선택한 후보의 `target`을 사용합니다. ' +
-      '가드가 연결된 서버에서 `task` 첫 줄에 `AI Office delegation: {"request":{"taskType":"run_tests","routing":{"policyVersion":2,"role":"TestExecutor","workSize":"M"}}}` 형식으로 실제 작업 유형과 역할의 선택 요청을 전달합니다. ' +
+      '가드가 연결된 서버에서 `task` 첫 줄에 `AI Office delegation: {"request":{"taskType":"run_tests","routing":{"policyVersion":2,"role":"TestExecutor","assignmentId":"a87c0cc1-656e-4db3-93ce-f4fffe1f8600","workSize":"M"}}}` 형식으로 실제 선택 요청을 전달합니다. 최초 후보 조회 전에 새 UUID v4를 소문자로 생성해 routing.assignmentId에 넣고 같은 배정의 재시도에도 유지합니다. ' +
       '`allowedProviderInstanceIds`는 선택기와 서버가 도출하므로 요청에서 생략합니다. ' +
       '리뷰 요청의 `avoidModels`에는 알고 있는 구현 모델 ID를 넣고, 해당 모델을 모르면 `[]`를 넣습니다.',
     );

@@ -339,8 +339,9 @@ test('CLI accepts JSON files and a standard input envelope', t => {
   assert.deepEqual(JSON.parse(scoped.stdout).routing.allowedProviderInstanceIds, ['claude-team']);
 });
 
+const assignmentId = (sequence = 1) => '00000000-0000-4000-8000-' + sequence.toString(16).padStart(12, '0');
 const v2 = (taskType, role, routing = {}, request = {}) => ({
-  taskType, ...request, routing: {policyVersion: 2, role, ...routing},
+  taskType, ...request, routing: {policyVersion: 2, role, assignmentId: assignmentId(), ...routing},
 });
 const deniedBeforeStart = (candidate, reason) => ({
   tier: candidate.tier, target: candidate.target, executionState: 'before_start', reason, evidence: 'Provider receipt #1',
@@ -350,28 +351,86 @@ test('version 2 scores only the classified tier with configurable job weights, t
   const impl = v2('general_function', 'Implementer');
   const planning = v2('general_function', 'Planner');
   const result = resolve(impl);
-  const chosen = result.candidates[0];
+  assert.equal(result.routing.assignmentId, impl.routing.assignmentId);
   assert.deepEqual(result.routing.allowedProviderInstanceIds, ['claude-team', 'codex-main', 'gemini-main']);
   assert.deepEqual(result.candidates.map(candidate => candidate.target.providerInstanceId).sort(),
     result.routing.allowedProviderInstanceIds);
-  assert.equal(chosen.driverKind, 'codex');
-  assert.equal(resolve(planning).candidates[0].driverKind, 'claudeAgent');
-  assert.equal(chosen.score, Object.values(chosen.scoreBreakdown).reduce((sum, value) => sum + value));
-  assert.equal(chosen.scoreBreakdown.load, 0);
-  assert.equal(chosen.scoreBreakdown.quota, 0);
+  assert.ok(result.candidates.find(candidate => candidate.driverKind === 'codex').scoreBreakdown.roleFit > 0);
+  assert.ok(resolve(planning).candidates.find(candidate => candidate.driverKind === 'claudeAgent').scoreBreakdown.roleFit > 0);
+  for (const candidate of result.candidates) {
+    assert.equal(candidate.score, Object.values(candidate.scoreBreakdown).reduce((sum, value) => sum + value));
+    assert.equal(candidate.scoreBreakdown.load, 0);
+    assert.equal(candidate.scoreBreakdown.quota, 0);
+  }
   for (const [size, workTier] of Object.entries({XS: 'T1', S: 'T2', M: 'T3', L: 'T4', XL: 'T5'})) {
     const result = resolve(v2('run_tests', 'TestExecutor', {workSize: size}));
     assert.equal(result.routing.workTier, workTier);
     assert.ok(result.candidates.every(candidate => candidate.tier === 'T1'));
   }
-  const search = resolve(v2('find_symbol_usage', 'Explorer'));
-  assert.deepEqual(search.candidates[0].target, target('gemini-main', 'gemini-4-carbon', {thought_level: 'medium'}));
-  assert.ok(search.candidates[0].scoreBreakdown.taskFit > 0);
+  const search = resolve(v2('find_symbol_usage', 'Explorer')).candidates.find(candidate => candidate.driverKind === 'antigravity');
+  assert.deepEqual(search.target, target('gemini-main', 'gemini-4-carbon', {thought_level: 'medium'}));
+  assert.ok(search.scoreBreakdown.taskFit > 0);
   const policy = structuredClone(require('./t3-model-policy.json'));
   policy.routing.taskWeights.general_function = {roleFit: 0, context: 100, toolUse: 0, speed: 0, efficiency: 0};
-  const [first, second, third] = resolveT3Selection(impl, capabilities(), policy).candidates;
-  assert.deepEqual([first.driverKind, second.driverKind].sort(), ['antigravity', 'claudeAgent']);
-  assert.ok(first.score === second.score && second.score > third.score);
+  const reweighted = resolveT3Selection(impl, capabilities(), policy);
+  assert.deepEqual(targets(reweighted), targets(result));
+  const scores = Object.fromEntries(reweighted.candidates.map(candidate => [candidate.driverKind, candidate.score]));
+  assert.equal(scores.antigravity, scores.claudeAgent);
+  assert.ok(scores.claudeAgent > scores.codex);
+});
+
+test('version 2 requires a canonical assignment ID and complete positive provider weights', () => {
+  for (const invalid of [undefined, null, 1, '', 'assignment-1', assignmentId() + '\n',
+    '00000000-0000-1000-8000-000000000001', '00000000-0000-4000-7000-000000000001',
+    assignmentId(0xab).toUpperCase()]) {
+    assert.throws(() => resolve(v2('run_tests', 'TestExecutor', {assignmentId: invalid})), /assignmentId.*UUID v4/);
+  }
+
+  const request = v2('run_tests', 'TestExecutor');
+  const policy = structuredClone(require('./t3-model-policy.json'));
+  for (const invalid of [undefined, 0, -1, Infinity, '35']) {
+    policy.routing.providerWeights.codex = invalid;
+    assert.throws(() => resolveT3Selection(request, capabilities(), policy), /provider weights/);
+  }
+});
+
+test('first assignments follow provider weights independently of instance count and renormalize among eligible providers', () => {
+  const allProviders = capabilities();
+  const reduced = {...allProviders, providers: allProviders.providers.filter(item => item.driverKind !== 'antigravity')};
+  const extra = {...allProviders, providers: [...allProviders.providers,
+    {...allProviders.providers[0], providerInstanceId: 'codex-backup'}]};
+  const allCounts = {codex: 0, claudeAgent: 0, antigravity: 0};
+  const reducedCounts = {codex: 0, claudeAgent: 0};
+  const sample = 2500;
+  for (let sequence = 1; sequence <= sample; sequence++) {
+    const request = v2('general_function', 'Implementer', {assignmentId: assignmentId(sequence)});
+    const all = resolve(request, allProviders).candidates;
+    const fewer = resolve(request, reduced).candidates;
+    assert.equal(resolve(request, extra).candidates[0].driverKind, all[0].driverKind);
+    assert.deepEqual(fewer, all.filter(candidate => candidate.driverKind !== 'antigravity'));
+    allCounts[all[0].driverKind]++;
+    reducedCounts[fewer[0].driverKind]++;
+  }
+  const assertShares = (counts, shares) => {
+    for (const [driver, share] of Object.entries(shares)) {
+      assert.ok(Math.abs(counts[driver] / sample - share) < 0.03, driver + ': ' + counts[driver] + '/' + sample);
+    }
+  };
+  assertShares(allCounts, {codex: 0.35, claudeAgent: 0.40, antigravity: 0.25});
+  assertShares(reducedCounts, {codex: 35 / 75, claudeAgent: 40 / 75});
+});
+
+test('instances of the same provider use score to decide the best exact target', () => {
+  const caps = capabilities();
+  caps.providers.push({...caps.providers[0], providerInstanceId: 'codex-backup'});
+  const request = v2('general_function', 'Implementer', {providerSignals: [
+    {providerInstanceId: 'codex-main', remainingQuotaPercent: 20, loadPercent: 80, evidence: 'Observed capacity'},
+    {providerInstanceId: 'codex-backup', remainingQuotaPercent: 80, loadPercent: 20, evidence: 'Observed capacity'},
+  ]});
+  const [first, second] = resolve(request, caps).candidates.filter(candidate => candidate.driverKind === 'codex');
+  assert.equal(first.target.providerInstanceId, 'codex-backup');
+  assert.ok(first.score > second.score);
+  assert.equal(second.target.providerInstanceId, 'codex-main');
 });
 
 test('T5 architecture tasks use Opus max as the Claude candidate even when Fable is advertised', () => {
@@ -555,20 +614,35 @@ test('QA verification retains same-family fallback and XL coverage on non-review
   const result = resolve(review, caps);
   assert.equal(result.routing.reviewCoverage, 'same_family_only');
   assert.deepEqual(targets(result), [target('codex-backup', 'gpt-6.2-sol', {reasoningEffort: 'medium'})]);
-  const medium = {...review, routing: {policyVersion: 2, role: 'QA', workSize: 'M'}};
+  const medium = {...review, routing: {...review.routing, workSize: 'M'}};
   assert.equal(resolve(medium, caps).routing.reviewCoverage, null);
   assert.equal(resolve(medium, caps).candidates.length, 2);
 });
 
+test('QA XL prefers an independent provider even when the weighted order favors the implementing provider', () => {
+  const caps = capabilities();
+  const request = v2('general_function', 'Implementer');
+  const [first, second, third] = resolve(request, caps).candidates;
+  const implementingProvider = caps.providers.find(item => item.providerInstanceId === first.target.providerInstanceId);
+  const backupId = implementingProvider.providerInstanceId + '-backup';
+  caps.providers.push({...implementingProvider, providerInstanceId: backupId});
+  const qa = v2('general_function', 'QA',
+    {workSize: 'XL', implementationProviderInstanceIds: [implementingProvider.providerInstanceId]}, {avoidModels: []});
+  const result = resolve(qa, caps);
+  assert.equal(result.routing.reviewCoverage, 'independent_family');
+  assert.deepEqual(targets(result), [second.target, third.target, {...first.target, providerInstanceId: backupId}]);
+});
+
 test('attempts enforce exact targets, scoped failures, terminal outcomes and the three-call limit', () => {
   const request = v2('general_function', 'Implementer');
-  const first = resolve(request).candidates[0];
+  const [first, second, third] = resolve(request).candidates;
   const quota = deniedBeforeStart(first, 'quota');
   const withAttempts = (...attempts) => ({...request, routing: {...request.routing, attempts}});
   const afterQuota = resolve(withAttempts(quota));
   assert.equal(afterQuota.selectedTier, 'T3');
   assert.ok(afterQuota.routing.allowedProviderInstanceIds.includes(first.target.providerInstanceId));
-  assert.ok(afterQuota.candidates.every(candidate => candidate.target.providerInstanceId !== first.target.providerInstanceId));
+  assert.equal(afterQuota.routing.assignmentId, request.routing.assignmentId);
+  assert.deepEqual(targets(afterQuota), [second.target, third.target]);
   const failure = deniedBeforeStart(afterQuota.candidates[0], 'unavailable');
   const last = resolve(withAttempts(quota, failure));
   assert.equal(last.candidates.length, 1);
@@ -579,10 +653,15 @@ test('attempts enforce exact targets, scoped failures, terminal outcomes and the
   for (const executionState of ['partial', 'unknown']) {
     assert.throws(() => resolve(withAttempts({...quota, executionState})), /Stop routing/);
   }
-  assert.throws(() => resolve(withAttempts({...quota, target: {...quota.target, options: {effort: 'medium'}}})), /assessed exact/);
+  const inexactTarget = {...quota.target, options: {...quota.target.options, unsupportedOption: true}};
+  assert.throws(() => resolve(withAttempts({...quota, target: inexactTarget})), /assessed exact/);
   const caps = capabilities();
-  caps.providers.push({...caps.providers[0], providerInstanceId: 'codex-backup'});
-  assert.ok(targets(resolve(withAttempts(quota), caps)).some(candidate => candidate.providerInstanceId === 'codex-backup'));
+  const winningProvider = caps.providers.find(item => item.providerInstanceId === first.target.providerInstanceId);
+  const backupId = winningProvider.providerInstanceId + '-backup';
+  caps.providers.push({...winningProvider, providerInstanceId: backupId});
+  assert.deepEqual(targets(resolve(withAttempts(quota), caps)), [
+    {...first.target, providerInstanceId: backupId}, second.target, third.target,
+  ]);
 });
 
 test('a version 2 promotion requires a matching evidenced insufficient result and only raises one tier', () => {

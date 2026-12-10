@@ -162,7 +162,7 @@ test('Claude in T3 routes AI Office through delegate_task and permits unrelated 
   assert.match(additionalContext, /SKILL\.md.*\n[\s\S]*보고자/);
   assert.match(additionalContext, /delegate_task.*orchestrator_capabilities/s);
   assert.match(additionalContext, /t3-model-selection\.cjs/);
-  assert.match(additionalContext, /AI Office delegation:.*"taskType":"run_tests","routing":\{"policyVersion":2,"role":"TestExecutor"/);
+  assert.match(additionalContext, /AI Office delegation:.*"taskType":"run_tests","routing":\{"policyVersion":2,"role":"TestExecutor","assignmentId":"[0-9a-f-]{36}"/);
   assert.doesNotMatch(additionalContext, /`Agent`|--runtime=claude|sonnet\/medium/);
   const delegate = (subagent_type, prompt, tool_name = 'Agent') => emit({
     hook_event_name: 'PreToolUse', tool_name, tool_input: {subagent_type, prompt},
@@ -179,7 +179,7 @@ test('Antigravity in T3 routes AI Office through delegate_task and permits unrel
   assert.match(systemMessage, /SKILL\.md.*\n[\s\S]*보고자/);
   assert.match(systemMessage, /delegate_task.*orchestrator_capabilities/s);
   assert.match(systemMessage, /t3-model-selection\.cjs/);
-  assert.match(systemMessage, /AI Office delegation:.*"taskType":"run_tests","routing":\{"policyVersion":2,"role":"TestExecutor"/);
+  assert.match(systemMessage, /AI Office delegation:.*"taskType":"run_tests","routing":\{"policyVersion":2,"role":"TestExecutor","assignmentId":"[0-9a-f-]{36}"/);
   assert.doesNotMatch(systemMessage, /invoke_subagent|--runtime=antigravity|T1 flash/);
   const delegate = (...specs) => emit({
     hookEventName: 'PreToolUse', toolCall: {name: 'invoke_subagent', args: {Subagents: specs}},

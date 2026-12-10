@@ -31,6 +31,9 @@ FIXED_MODEL_TIERS = {
     )["taskTypes"].items()
     for task_type in tasks
 }
+T3_PROVIDER_WEIGHTS = json.loads(
+    Path(__file__).with_name("t3-model-policy.json").read_text(encoding="utf-8")
+)["routing"]["providerWeights"]
 UNKNOWN_MODELS = ("unknown", "unknown model", "model unknown", "모델 미확정", "미확인 모델")
 TELEMETRY_ID = re.compile(r"[a-z][a-z0-9_-]{0,63}")
 
@@ -335,7 +338,8 @@ def dataset(reports, decisions, today, timezone):
         periods[key] = dict(reports=rows, decisions=choices, summary=summary(rows, choices),
                             start=start.isoformat() if start else None, end=end.isoformat() if end else None)
     return dict(schema_version=2, date=today.isoformat(), timezone=timezone,
-                today_count=periods["daily"]["summary"]["count"], periods=periods)
+                today_count=periods["daily"]["summary"]["count"], periods=periods,
+                t3_provider_weights=T3_PROVIDER_WEIGHTS)
 
 
 TEMPLATE = Path(__file__).with_name('dashboard.html').read_text(encoding='utf-8')

@@ -2,6 +2,7 @@
   "routing": {
     "policyVersion": 2,
     "maxAttempts": 3,
+    "providerWeights": {"codex": 35, "claudeAgent": 40, "antigravity": 25},
     "weights": {"taskFit": 40, "roleFit": 16, "context": 4, "toolUse": 4, "speed": 4, "efficiency": 4, "quota": 12, "load": 8, "independence": 24},
     "familyWeights": {
       "planning": {"roleFit": 22, "context": 16, "toolUse": 4},

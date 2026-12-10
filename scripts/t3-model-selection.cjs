@@ -7,6 +7,7 @@ const {tiers} = require('../references/model-policy.json');
 const NO_REASONING = '__t3_no_reasoning_option__';
 const nonEmpty = value => typeof value === 'string' && value.trim().length > 0;
 const driverKinds = ['codex', 'claudeAgent', 'antigravity'];
+const assignmentIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const hasOnly = (value, fields) => object(value) && Object.keys(value).every(key => fields.includes(key));
 const workTiers = {XS: 'T1', S: 'T2', M: 'T3', L: 'T4', XL: 'T5'};
@@ -79,11 +80,15 @@ function validateAttempts(request, selection, policy, profiles, providers) {
 
 function prepareRouting(request, selection, policy, profiles, providers, allowedProviderInstanceIds) {
   const routing = request.routing;
-  if (!hasOnly(routing, ['policyVersion', 'role', 'workSize', 'allowedProviderInstanceIds',
+  if (!hasOnly(routing, ['policyVersion', 'assignmentId', 'role', 'workSize', 'allowedProviderInstanceIds',
     'implementationProviderInstanceIds', 'providerSignals', 'attempts']) || routing.policyVersion !== 2 ||
     policy?.policyVersion !== routing.policyVersion || !nonEmpty(routing.role) || !Object.hasOwn(policy.roles, routing.role) ||
     (routing.workSize !== undefined && (!nonEmpty(routing.workSize) || !Object.hasOwn(workTiers, routing.workSize)))) {
     throw new Error('Invalid routing policyVersion, AI Office role, workSize or routing field.');
+  }
+  if (typeof routing.assignmentId !== 'string' || routing.assignmentId.length !== 36 ||
+      !assignmentIdPattern.test(routing.assignmentId)) {
+    throw new Error('Version 2 routing requires request.routing.assignmentId as a lowercase UUID v4.');
   }
   if (request.retryTier !== undefined || request.excludedProviderInstanceIds !== undefined) {
     throw new Error('Use routing.attempts for version 2 retries.');
@@ -133,7 +138,8 @@ function prepareRouting(request, selection, policy, profiles, providers, allowed
   const unresolvedImplementationFamily = strictReview && !implementingDrivers.size &&
     (request.avoidModels.length > 0 || implementationProviderInstanceIds.length > 0);
   const attempts = validateAttempts(request, selection, policy, profiles, providers);
-  return {role, review, strictReview, attempts, signals, implementingDrivers, implementationProviderInstanceIds,
+  return {assignmentId: routing.assignmentId, role, review, strictReview, attempts, signals,
+    implementingDrivers, implementationProviderInstanceIds,
     unresolvedImplementationFamily,
     workSize: routing.workSize ?? null};
 }
@@ -151,7 +157,22 @@ function routingExclusion(profile, routing, avoided) {
   if (prior) return 'prior_' + prior.reason;
 }
 
+function rankProviders(assignmentId, weights) {
+  if (!hasOnly(weights, driverKinds) || !driverKinds.every(kind => Number.isFinite(weights[kind]) && weights[kind] > 0)) {
+    throw new Error('Routing provider weights must specify a positive finite weight for each supported driver.');
+  }
+  // A deterministic exponential draw per driver yields its weighted rank independently of the other candidates.
+  const draws = driverKinds.map(kind => {
+    const hash = createHash('sha256').update(JSON.stringify([assignmentId, kind])).digest();
+    const uniform = (hash.readUIntBE(0, 6) + 1) / (2 ** 48 + 1);
+    return {kind, draw: -Math.log(uniform) / weights[kind]};
+  });
+  draws.sort((a, b) => a.draw - b.draw);
+  return new Map(draws.map(({kind}, index) => [kind, index]));
+}
+
 function rankCandidates(candidates, selection, routing, policy) {
+  const providerRanks = rankProviders(routing.assignmentId, policy.providerWeights);
   const family = policy.roles[routing.role];
   const weights = {...policy.weights, ...policy.familyWeights[family],
     ...policy.taskWeights[selection.similarTaskType ?? selection.taskType]};
@@ -182,6 +203,7 @@ function rankCandidates(candidates, selection, routing, policy) {
     return {tier, target, rationale, driverKind, score, scoreBreakdown, tie, independent};
   });
   ranked.sort((a, b) => (xlReview ? Number(b.independent) - Number(a.independent) : 0) ||
+    providerRanks.get(a.driverKind) - providerRanks.get(b.driverKind) ||
     b.score - a.score || (a.tie < b.tie ? -1 : a.tie > b.tie ? 1 : 0));
   return ranked.map(({tie, independent, ...candidate}) => candidate);
 }
@@ -311,7 +333,7 @@ function resolveT3Selection(request, capabilities, policy = require('./t3-model-
   const {candidates, ...result} = resolveProfiles(selection, providerProfiles,
     routing ? selection.promotion?.tier ?? retainedTier : retryTier);
   if (routing) {
-    const {role, workSize, attempts} = routing;
+    const {assignmentId, role, workSize, attempts} = routing;
     const ranked = rankCandidates(candidates, selection, routing, policy.routing);
     let reviewCoverage = null;
     if (routing.strictReview || (routing.review && workSize === 'XL')) {
@@ -321,7 +343,7 @@ function resolveT3Selection(request, capabilities, policy = require('./t3-model-
       else reviewCoverage = routing.implementingDrivers.has(ranked[0].driverKind) ? 'same_family_only' : 'independent_family';
     }
     return {...result,
-      routing: {policyVersion: policy.routing.policyVersion, role, workSize, workTier: workTiers[workSize] ?? null,
+      routing: {policyVersion: policy.routing.policyVersion, assignmentId, role, workSize, workTier: workTiers[workSize] ?? null,
         allowedProviderInstanceIds, providerExclusions, attempts, reviewCoverage},
       candidates: ranked,
     };

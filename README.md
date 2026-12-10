@@ -71,7 +71,7 @@ python scripts/generate_dashboard.py --workspace /path/to/workspace --timezone A
 
 Report·INDEX·필요한 Decision 저장 뒤 실행합니다. `--date`는 스냅샷 기간의 기준일이고 기본값은 지정 timezone의 현재 날짜입니다. 해당 일·주·월 파일 하나씩을 갱신합니다. DB·서버·watcher·실시간 Agent 상태 수집은 추가하지 않습니다. 상세 규칙과 제한은 [Workspace 규칙](references/workspace.md), metadata 예시는 [템플릿](references/templates.md)을 따릅니다.
 
-T3 배정에 제공자 계열·난이도·정책 버전·시도 사유와 실제 관측한 시간·사용량·검증 결과를 기록하면 Dashboard에서 확인할 수 있습니다. 제공자 비중은 완료된 논리 배정을 기준으로 Codex 40%, Claude 35%, Google(기존 Antigravity) 25%를 관측 기준으로 삼습니다. 사용량과 제공자 비중을 비교할 때는 표본 범위·관측률·출처와 사용량 단위를 함께 봅니다. [배정 기록 규격](references/workspace.md#모델-배정-기록), [관측 비교 절차](references/model-selection.md#실행-확인과-비교)
+T3 배정에 제공자 계열·난이도·정책 버전·시도 사유와 실제 관측한 시간·사용량·검증 결과를 기록하면 Dashboard에서 확인할 수 있습니다. 세 제공자 계열이 같은 우선순위로 모두 적격인 T3 최초 배정에는 Codex 35%, Claude 40%, Gemini(Antigravity) 25%의 선택 가중치를 적용합니다. Dashboard에는 이 정책 비중과 관측된 종료 비중이 표시됩니다. 사용량과 제공자 비중을 비교할 때는 표본 범위·관측률·출처와 사용량 단위를 함께 봅니다. [배정 기록 규격](references/workspace.md#모델-배정-기록), [관측 비교 절차](references/model-selection.md#실행-확인과-비교)
 
 ## 변경 이력
 

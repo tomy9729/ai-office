@@ -1,5 +1,6 @@
 // Run: node scripts/check_dashboard.cjs. Synthetic data; no browser packages.
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const {routing:{providerWeights:t3_provider_weights}}=require('./t3-model-policy.json');
 const html=fs.readFileSync(require('node:path').join(__dirname,'dashboard.html'),'utf8');
 class Element {
   constructor(tag){this.tag=tag;this.children=[];this.events={};this.attrs={};this.style={};this.textContent='';}
@@ -31,7 +32,7 @@ rows[1].model_assignments=[
   {...assignment,assignment_id:'A3',task_id:'AO-1/A3',action:'followup',requested_model:'followup-only',actual_model:'existing',
     exception:'user_tier',selected_tier:'T4',status:'success',provider_family:'gemini'},
 ];
-ids.data.textContent=JSON.stringify({view:'current',date:'2026-10-07',timezone:'UTC',navigation:{current:'index.html'},periods:Object.fromEntries(['current','daily','weekly','monthly'].map(k=>[k,{reports:rows,decisions:Array.from({length:7},(_,i)=>({date:'2026-10-07',text:'Decision '+i,url:'../Decisions/DECISIONS.md'})),start:null,end:null}]))});
+ids.data.textContent=JSON.stringify({t3_provider_weights,view:'current',date:'2026-10-07',timezone:'UTC',navigation:{current:'index.html'},periods:Object.fromEntries(['current','daily','weekly','monthly'].map(k=>[k,{reports:rows,decisions:Array.from({length:7},(_,i)=>({date:'2026-10-07',text:'Decision '+i,url:'../Decisions/DECISIONS.md'})),start:null,end:null}]))});
 const events={},location={_hash:'',get hash(){return this._hash},set hash(v){this._hash='#'+v.replace(/^#/,'');events.hashchange?.()}};
 const context=vm.createContext({document:{getElementById:id=>ids[id],createElement:tag=>new Element(tag),createElementNS:(_,tag)=>new Element(tag)},window:{addEventListener:(k,f)=>events[k]=f},location,URLSearchParams,console});
 const code=html.split('<script>')[1].split('</script>')[0];vm.runInContext(code,context);
@@ -76,7 +77,7 @@ location.hash='view=analytics';assert.match(text(ids.content),/매핑 준수율 
 assert.match(text(ids.content),/계층 변경 배정 3건 · 승급 1회/);
 assert.deepEqual(metricRows('계층별 배정 결과').slice(1,4),[['T2',2,2,0,0],['T3',2,0,1,1],['T4',1,0,0,0]]);
 assert.deepEqual(metricRows('모델별 호출 및 요청 기록'),[['observed',2,0],['requested',0,2],['requested-only',0,1],['retried',1,1]]);
-assert.match(text(ids.content),/참고 비중 Codex 40% \/ Claude 35% \/ Gemini 25%/);
+assert.match(text(ids.content),/현재 T3 최초 배정 정책 비중 Codex 35% \/ Claude 40% \/ Gemini 25%/);
 assert.deepEqual(metricRows('제공자별 실행 결과'),[
   ['Claude',1,'1 / 0 / 0','1 / 0 / 0','50% (1 / 2)','30 ms · 1건','1 / 0 / 0 / 0','0 / 0 / 1 / 0'],
   ['Codex',2,'0 / 2 / 0','0 / 1 / 0','50% (1 / 2)','20 ms · 2건','0 / 1 / 0 / 1','0 / 1 / 0 / 1'],

@@ -17,7 +17,8 @@ const hydrogen = target('gemini-main', 'gemini-4-hydrogen', 'thought_level', 'lo
 const carbon = target('gemini-main', 'gemini-4-carbon', 'thought_level', 'medium');
 const sol = target('codex-main', 'gpt-6.2-sol', 'reasoningEffort', 'high');
 const request = {taskType: 'run_tests'};
-const liveRequest = {...request, routing: {policyVersion: 2, role: 'TestExecutor'}};
+const assignmentId = '00000000-0000-4000-8000-000000000001';
+const liveRequest = {...request, routing: {policyVersion: 2, role: 'TestExecutor', assignmentId}};
 
 function provider(providerInstanceId, driverKind, option, models) {
   return {providerInstanceId, driverKind, canRunChildTask: true, canRunCrossProviderChildTask: true,
@@ -83,7 +84,7 @@ test('code review takes explicit implementing models and supports an empty list 
   const review = {taskType: 'deep_important_code_review'};
   const opus = target('claude-team', 'claude-opus-5-5', 'effort', 'high');
   assert.throws(() => validate({request: review, target: sol}), /requires request.avoidModels/);
-  const routing = {policyVersion: 2, role: 'Reviewer'};
+  const routing = {policyVersion: 2, role: 'Reviewer', assignmentId};
   assert.throws(() => validateT3ToolInput({...toolInput({request: {...review, routing}}), role: 'review'},
     capabilities()), /requires request.avoidModels/);
   assert.deepEqual(validate({request: {...review, avoidModels: []}, target: sol}).target, sol);
@@ -208,6 +209,10 @@ test('delegate_task requires first-line metadata and uses only the supplied runt
   for (const legacy of [request, {...request, routing: {policyVersion: 1, role: 'TestExecutor'}}]) {
     assert.throws(() => validateT3ToolInput(toolInput({request: legacy}), caps), /requires request.routing.policyVersion: 2/);
   }
+  for (const invalid of [undefined, '', 'fixture-1']) {
+    const invalidRequest = {...liveRequest, routing: {...liveRequest.routing, assignmentId: invalid}};
+    assert.throws(() => validateT3ToolInput(toolInput({request: invalidRequest}, first), caps), /assignmentId.*UUID v4/);
+  }
   assert.throws(() => validateT3ToolInput(input, {providers: []}), /No eligible/);
   assert.throws(() => validateT3ToolInput(toolInput({request: liveRequest}, {...first, options: {}}), caps),
     /exact providerInstanceId, model and options/);
@@ -222,8 +227,12 @@ test('version 2 enforces the highest ranked exact target across all eligible hos
   const {candidates: [first, second, third], routing: {allowedProviderInstanceIds}} = resolveT3Selection(request, caps);
   assert.equal(new Set([first, second, third].map(candidate => candidate.driverKind)).size, 3);
   const run = (metadata, chosen = first.target) => validateT3ToolInput(toolInput(metadata, chosen), caps);
-  assert.deepEqual(run({request}).target, first.target);
+  assert.equal(first.driverKind, 'claudeAgent');
+  assert.deepEqual(run({request}).target, haiku);
   assert.throws(() => run({request}, second.target), /first ranked/);
+  const nextAssignment = {...request, routing: {...routing, assignmentId: '00000000-0000-4000-8000-000000000002'}};
+  assert.deepEqual(run({request: nextAssignment}, luna).target, luna);
+  assert.throws(() => run({request: nextAssignment}, haiku), /first ranked/);
   assert.throws(() => run({request, fallback: {tier: 'T1', reason: 'free form'}}, second.target), /accepts only/);
   for (const ids of [[], ['codex-main'], [...allowedProviderInstanceIds, 'unknown']]) {
     assert.throws(() => run({request: {...request, routing: {...routing, allowedProviderInstanceIds: ids}}}),
@@ -259,7 +268,7 @@ test('a live evidenced restriction preserves operator scope and selects only the
 });
 
 test('version 2 cannot use the implementing model on review or bypass review checks with a host role', () => {
-  const routing = {policyVersion: 2, role: 'Implementer'};
+  const routing = {policyVersion: 2, role: 'Implementer', assignmentId};
   const request = {taskType: 'general_function', routing, avoidModels: []};
   const medium = {...sol, options: {reasoningEffort: 'medium'}};
   assert.throws(() => validate({request, role: 'review', target: medium}), /review routing role/);
@@ -270,7 +279,7 @@ test('version 2 cannot use the implementing model on review or bypass review che
 
 test('live reviewer guard accepts cross-company targets and rejects same-company model overrides', () => {
   const caps = capabilities();
-  const routing = {policyVersion: 2, role: 'Reviewer', workSize: 'M'};
+  const routing = {policyVersion: 2, role: 'Reviewer', workSize: 'M', assignmentId};
   const request = {taskType: 'general_code_review', routing, avoidModels: ['claude-opus-5-5']};
   const run = (request, chosen) => validateT3ToolInput({...toolInput({request}, chosen), role: 'review'}, caps);
   const selected = resolveT3Selection(request, caps).candidates[0].target;

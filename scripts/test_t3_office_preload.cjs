@@ -93,7 +93,8 @@ function fixture(t, {version = '0.1.13', source = fakeServer, filename = install
   return {entry: pathToFileURL(join(dist, 'bin.mjs')), bundle: pathToFileURL(join(dist, filename))};
 }
 
-const defaultTask = 'AI Office delegation: {"request":{"taskType":"run_tests","routing":{"policyVersion":2,"role":"TestExecutor"}}}\nRun the prescribed checks.';
+const assignmentId = 'a87c0cc1-656e-4db3-93ce-f4fffe1f8600';
+const defaultTask = 'AI Office delegation: {"request":{"taskType":"run_tests","routing":{"policyVersion":2,"role":"TestExecutor","assignmentId":"' + assignmentId + '"}}}\nRun the prescribed checks.';
 
 function delegation(driverKind, model, id, value) {
   const providerInstanceId = `${driverKind}-workspace`;
@@ -133,6 +134,7 @@ test('preload rejects unavailable, malformed, remote and changed targets before 
     [({scope, input}) => { input.capabilities = scope.available; scope.available = {providers: []}; }, /No eligible/],
     [({input}) => { input.task = 'Run tests.'; }, /Start the task/],
     [({input}) => { input.task = 'AI Office delegation: {"request":{"taskType":"run_tests"}}\nRun tests.'; }, /policyVersion: 2/],
+    [({input}) => { input.task = defaultTask.replace(',"assignmentId":"' + assignmentId + '"', ''); }, /assignmentId.*UUID v4/],
     [({scope}) => {
       scope.available.runtimeMode = 'full-access';
       scope.available.providers[0].runtimeModes = ['approval-required'];
@@ -163,7 +165,7 @@ test('preload applies operator provider scope when validating a request assertio
   process.env[operatorScopeKey] = input.target.providerInstanceId;
   const ids = [input.target.providerInstanceId, claude.input.target.providerInstanceId];
   const task = 'AI Office delegation: ' + JSON.stringify({request: {taskType: 'run_tests',
-    routing: {policyVersion: 2, role: 'TestExecutor', allowedProviderInstanceIds: ids}}});
+    routing: {policyVersion: 2, role: 'TestExecutor', assignmentId, allowedProviderInstanceIds: ids}}});
   const rejected = service.delegateTask(scope, {...input, task}).next().value;
   assert.equal(rejected.code, 'invalid_request');
   assert.match(rejected.message, /must match the provider IDs/);
