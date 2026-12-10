@@ -7,18 +7,20 @@
 | 역할 | 입력·시작 | owner 산출물 | 종료·handoff | 도구·테스트 경계 |
 |---|---|---|---|---|
 | Main | 사용자 요구 | 요구·수용 기준·역할 배정·통합·최종 보고 | 모호 요구는 질문, 계획은 Planner, 선택적 공백 검토는 Questioner | 코드/명령 실행은 위임, 세부 계획 owner 아님 |
-| Planner | Main의 계획 작업 위임 | 요구 명세·질문안·수용 기준 | NEED_INFO/READY/PASS를 Main에 반환 | 구현·테스트 설계/실행 없음 |
+| Planner | Main의 계획 작성 또는 독립 계획 리뷰 위임 | 실행 명세 또는 검토 버전과 통과·지적 | 명세·질문·검토 결과를 Main에 반환 | 읽기 전용, 테스트 설계·실행은 테스트 담당자에 인계 |
 | Questioner | Main의 선택적 요구사항 공백 검토 위임 | 질문안·결정 영향과 근거 | NEED_INFO 또는 확인 범위를 Main에 반환 | 사용자 접촉·편집·하위 배정·테스트 없음 |
 | Explorer | 지정 조사 질문 | 코드·호출·영향 사실과 근거 | 지정 질문에 답하고 종료 | 광범위 테스트 설계/실행 없음 |
 | Debugger | 실패 관측·증거 | 재현 protocol, 실패 결과 분석·근본 원인·수정 방향 | 수정은 Implementer, 정식 계획 실행은 TestExecutor | 원인 분석 owner; 실제 재현 실행은 TestExecutor |
 | Implementer | Main의 구현 범위·제약 | 제품·테스트 코드 변경 | 변경·자체 확인 보고 | 코드 수정 owner; 테스트 계획·정식 실행 owner 아님 |
-| Reviewer | diff·요구사항 | 정적 독립 리뷰와 필수 formatter/lint evidence 누락 확인 | 발견 또는 범위·제한 보고 | 실행·품질 판정 없음 |
+| Reviewer | 대상 diff·요구사항·해당 버전의 검증 근거 | 독립 리뷰·교차 리뷰 또는 테스트 후 최종 리뷰 결과 | 검토 버전·지적·제한 보고 | 테스트 실행은 TestExecutor, 증거 기반 전체 품질 판정은 QA에 인계 |
 | TestPlanner | 요구·diff·수용 기준 | 테스트 계획 JSON과 우선순위·조건·기대값 | 요구 모호하면 Main에 반환; 완료 시 Executor | 실행·코드 수정 금지 |
-| TestExecutor | 고정 계획·최소 맥락 | 계획대로 실행한 case별 actual/evidence/status | FAIL→Debugger, NEEDS_REVIEW→TestPlanner 또는 QA, 결과→Main | 증거 부족·판단 필요는 NEEDS_REVIEW; 분석·수정·품질 판정 금지 |
+| TestExecutor | 승인된 TestPlanner 계획·최소 맥락 | 계획대로 실행한 case별 actual/evidence/status | FAIL→Debugger, NEEDS_REVIEW→TestPlanner 또는 QA, 결과→Main | 증거 부족·판단 필요는 NEEDS_REVIEW; 분석·수정·품질 판정 금지 |
 | QA | 계획·evidence·수용 기준 | 증거 해석과 최종 품질 판단 | 근거·제한을 Main에 반환 | 중복 계획·실행 금지 |
 | Specialist | Main의 제한된 전문 질문 | 전문 분석·권고 | Main에 반환 | 구현·테스트 설계/실행 없음 |
 
-모든 개발 변경에 Implementer, 독립 Reviewer, TestPlanner, TestExecutor를 각각 배정한다. TestPlanner는 작은 변경의 기존 검사나 최소 실행 검사를 승인받을 계획으로 구체화할 수 있다. TestExecutor는 구현·독립 리뷰와 필요한 수정·재검토를 마친 최종 버전에서 TestPlanner의 승인된 계획을 실행한다. QA는 필요한 경우 실제 증거를 판단한다. 같은 계획 버전에서 같은 실패가 반복되고 새 증거가 없으면 멈추고 Main에 반환한다. Child는 다른 child를 생성하지 않고 Main을 통해 handoff한다.
+[업무 티어별 절차](../SKILL.md#최소-절차와-검증-선택)에 따라 T3 이상은 TestPlanner가 계획을 설계하고 TestExecutor가 실행한다. T1·T2는 새 동작, 계약 변경, 회귀 경로 또는 사용자 지정 검증을 확인할 필요가 있을 때 해당 테스트를 추가한다. 프로젝트 필수 검사는 모든 티어에서 수행한다. 고정 검사나 프로젝트 필수 검사만 필요한 T1·T2도 실행 전에 그 검사에 유효한 승인된 TestPlanner 계획을 확인한다. 해당 계획을 재사용할 수 없으면 TestPlanner가 필요한 검사를 승인받을 계획에 담는다. 단일 검사는 관련 명령이나 동작과 조건·기대 결과·증거를 한 case에 명시할 수 있다.
+
+TestPlanner는 구현·리뷰와 병행하여 계획을 준비할 수 있다. 다음 테스트 단계의 검사는 선행 리뷰에서 실행 예정으로 기록한다. TestExecutor는 적용되는 선행 리뷰와 재검토를 마친 버전에서 승인된 계획을 실행하고, Main은 증거를 실제 변경 버전에 연결한다. 검증 범위에 포함된 UI 상호작용·통합·환경 의존 동작은 실제 동작을 실행하고, 실행이 차단되면 확인 가능한 제약과 남은 검사를 보고한다. T4·T5에서 이 증거는 테스트 후 최종 리뷰나 최종 교차 리뷰에 전달한다. 테스트·최종 리뷰에서 변경이 필요하면 Main이 수정과 해당 선행 리뷰를 배정하고 영향받은 테스트·최종 리뷰를 다시 수행한다. 재작업 상한과 같은 지적의 반복 중단은 티어별 절차를 따른다. QA는 증거 기반 품질 판단이 필요할 때 추가한다. Child 간 인계는 Main을 통해 진행한다.
 
 ## TestPlanner 계약
 
