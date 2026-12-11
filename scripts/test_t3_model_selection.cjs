@@ -49,9 +49,9 @@ const targets = result => result.candidates.map(candidate => candidate.target);
 test('T1 through T5 preserve the task grade and emit the exact provider model and option', () => {
   const matrix = [
     ['git_commit', 'T1', 'gpt-6-luna', 'low', 'claude-haiku-5-5', 'low', 'gemini-4-hydrogen', 'low'],
-    ['fix_import', 'T2', 'gpt-6-luna', 'medium', 'claude-haiku-5-5', 'medium', 'gemini-4-carbon', 'medium'],
-    ['general_function', 'T3', 'gpt-6.2-sol', 'medium', 'claude-sonnet-5-5', 'medium', 'gemini-4-neon', 'medium'],
-    ['related_multi_file_change', 'T4', 'gpt-6.2-sol', 'high', 'claude-opus-5-5', 'high', 'gemini-4-carbon', 'high'],
+    ['fix_import', 'T2', 'gpt-6-luna', 'medium', 'claude-haiku-5-5', 'medium', 'gemini-4-hydrogen', 'medium'],
+    ['general_function', 'T3', 'gpt-6.2-sol', 'medium', 'claude-sonnet-5-5', 'medium', 'gemini-4-neon', 'low'],
+    ['related_multi_file_change', 'T4', 'gpt-6.2-sol', 'high', 'claude-opus-5-5', 'high', 'gemini-4-neon', 'medium'],
     ['system_architecture_design', 'T5', 'gpt-6.2-astra', 'high', 'claude-opus-5-5', 'max', 'gemini-4-neon', 'high'],
   ];
   for (const [taskType, tier, codex, reasoningEffort, claude, effort, gemini, thoughtLevel] of matrix) {
@@ -142,7 +142,7 @@ test('unlisted models, mismatched model IDs, and unadvertised effort values are 
   ];
   caps.providers[1].models = [claudeModel('claude-opus-5-5', 'max')];
   caps.providers[2].omittedModels = 4;
-  caps.providers[2].models = [{id: 'other-model', label: 'gemini-4-carbon'}];
+  caps.providers[2].models = [{id: 'other-model', label: 'gemini-4-neon'}];
   const result = resolve({taskType: 'related_multi_file_change'}, caps);
   assert.equal(result.selectedTier, 'T4');
   assert.deepEqual(targets(result), []);
@@ -151,9 +151,10 @@ test('unlisted models, mismatched model IDs, and unadvertised effort values are 
 test('a Gemini reasoning profile requires the exact advertised option and choice', () => {
   const caps = capabilities();
   const request = {taskType: 'related_multi_file_change', providerInstanceId: 'gemini-main'};
-  for (const options of [undefined, [{id: 'thoughtLevel', values: ['high']}],
-    [{id: 'thought_level', values: ['HIGH']}], [{id: 'thought_level', values: 'high', default: 'high'}]]) {
-    caps.providers[2].models = [{id: 'gemini-4-carbon', options}];
+  for (const options of [undefined, [{id: 'thoughtLevel', values: ['medium']}],
+    [{id: 'thought_level', values: ['MEDIUM']}], [{id: 'thought_level', values: 'medium', default: 'medium'}],
+    [{id: 'thought_level', values: ['high']}]]) {
+    caps.providers[2].models = [{id: 'gemini-4-neon', options}];
     assert.deepEqual(targets(resolve(request, caps)), [], JSON.stringify(options));
   }
 });
@@ -181,8 +182,9 @@ test('explicit model, effort, and tier keep shared override precedence', () => {
   assert.deepEqual(grade.candidates.map(candidate => candidate.tier), ['T4', 'T4', 'T4']);
   assert.deepEqual(targets(resolve({taskType, userOverride: {model, tier: 'T3', evidence}})), []);
   assert.deepEqual(targets(resolve({taskType, userOverride: {model, reasoning_effort: 'ultra', evidence}})), []);
-  const gemini = resolve({taskType, userOverride: {model: 'gemini-4-carbon', reasoning_effort: 'high', evidence}});
-  assert.deepEqual(targets(gemini), [target('gemini-main', 'gemini-4-carbon', {thought_level: 'high'})]);
+  const gemini = resolve({taskType, userOverride: {model: 'gemini-4-neon', reasoning_effort: 'medium', evidence}});
+  assert.equal(gemini.selectedTier, 'T4');
+  assert.deepEqual(targets(gemini), [target('gemini-main', 'gemini-4-neon', {thought_level: 'medium'})]);
   assert.deepEqual(targets(resolve({taskType,
     userOverride: {model: 'gemini-4-hydrogen', reasoning_effort: 'xhigh', evidence},
   })), []);
@@ -271,7 +273,7 @@ test('quota exclusions keep the attempted tier and respect an explicit provider 
   const request = {taskType, excludedProviderInstanceIds: ['codex-main'], retryTier: 'T4'};
   assert.deepEqual(targets(resolve(request)), [
     target('claude-team', 'claude-opus-5-5', {effort: 'high'}),
-    target('gemini-main', 'gemini-4-carbon', {thought_level: 'high'}),
+    target('gemini-main', 'gemini-4-neon', {thought_level: 'medium'}),
   ]);
   assert.deepEqual(targets(resolve({...request, providerInstanceId: 'codex-main'})), []);
   const override = {model: 'gpt-6.2-sol', evidence: 'User chose this model'};
@@ -367,9 +369,11 @@ test('version 2 scores only the classified tier with configurable job weights, t
     assert.equal(result.routing.workTier, workTier);
     assert.ok(result.candidates.every(candidate => candidate.tier === 'T1'));
   }
-  const search = resolve(v2('find_symbol_usage', 'Explorer')).candidates.find(candidate => candidate.driverKind === 'antigravity');
-  assert.deepEqual(search.target, target('gemini-main', 'gemini-4-carbon', {thought_level: 'medium'}));
-  assert.ok(search.scoreBreakdown.taskFit > 0);
+  for (const taskType of ['find_file_or_code', 'find_symbol_usage']) {
+    const search = resolve(v2(taskType, 'Explorer')).candidates.find(candidate => candidate.driverKind === 'antigravity');
+    assert.deepEqual(search.target, target('gemini-main', 'gemini-4-hydrogen', {thought_level: 'medium'}));
+    assert.ok(search.scoreBreakdown.taskFit > 0);
+  }
   const policy = structuredClone(require('./t3-model-policy.json'));
   policy.routing.taskWeights.general_function = {roleFit: 0, context: 100, toolUse: 0, speed: 0, efficiency: 0};
   const reweighted = resolveT3Selection(impl, capabilities(), policy);
@@ -377,6 +381,23 @@ test('version 2 scores only the classified tier with configurable job weights, t
   const scores = Object.fromEntries(reweighted.candidates.map(candidate => [candidate.driverKind, candidate.score]));
   assert.equal(scores.antigravity, scores.claudeAgent);
   assert.ok(scores.claudeAgent > scores.codex);
+});
+
+test('a Carbon override requires an assessed policy profile as well as runtime support', () => {
+  const model = 'gemini-4-carbon';
+  const request = v2('related_multi_file_change', 'Implementer', {}, {
+    userOverride: {model, reasoning_effort: 'high', evidence: 'User requested Carbon high'},
+  });
+  const result = resolve(request);
+  assert.deepEqual(result.candidates, []);
+  assert.ok(result.exclusions.some(item => item.model === model && item.reason === 'not_in_policy'));
+
+  const policy = structuredClone(require('./t3-model-policy.json'));
+  policy.profiles.push({driverKind: 'antigravity', model, tier: 'T4',
+    reasoning: {id: 'thought_level', value: 'high'}, rationale: 'Assessed Carbon profile'});
+  const configured = resolveT3Selection(request, capabilities(), policy);
+  assert.equal(configured.selectedTier, 'T4');
+  assert.deepEqual(targets(configured), [target('gemini-main', model, {thought_level: 'high'})]);
 });
 
 test('version 2 requires a canonical assignment ID and complete positive provider weights', () => {
