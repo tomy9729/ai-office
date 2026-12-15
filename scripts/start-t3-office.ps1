@@ -1,5 +1,6 @@
 param(
     [string]$AppPath = (Join-Path $env:LOCALAPPDATA 'Programs\t3code\T3 Code (Beta).exe'),
+    [string]$BaseDir = (Join-Path $env:USERPROFILE '.t3'),
     [switch]$NoBrowser
 )
 
@@ -14,10 +15,9 @@ $serverArchive = Get-Item -LiteralPath (Join-Path $executable.DirectoryName 'res
 $serverEntry = Join-Path $serverArchive.FullName 'apps\server\dist\bin.mjs'
 $preload = Get-Item -LiteralPath (Join-Path $PSScriptRoot 't3-office-preload.mjs')
 $preloadUri = [Uri]::new($preload.FullName).AbsoluteUri
-$t3Home = Join-Path $env:USERPROFILE '.t3'
 $serverArguments = @(
     '--import', $preloadUri, $serverEntry,
-    '--mode', 'web', '--host', '127.0.0.1', '--base-dir', $t3Home
+    '--mode', 'web', '--host', '127.0.0.1', '--base-dir', $BaseDir
 )
 if ($NoBrowser) {
     $serverArguments += '--no-browser'

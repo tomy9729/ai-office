@@ -6,7 +6,7 @@ const path = require('node:path');
 const taskPrefix = 'AI Office task: ';
 const isOfficePrompt = prompt => typeof prompt === 'string' && prompt.startsWith(taskPrefix);
 const officeType = value => typeof value === 'string' && /^office-[a-z0-9]+(?:-[a-z0-9]+)*$/.test(value) &&
-  fs.existsSync(path.join(__dirname, '../roles', value + '.toml'));
+  value !== 'office-common' && fs.existsSync(path.join(__dirname, '../roles', value.slice('office-'.length) + '.md'));
 const t3Code = ['T3CODE_THREAD_ID', 'T3CODE_CLI_PATH', 'T3CODE_DESKTOP_HOST_SCOPE'].some(name => process.env[name]?.trim());
 const t3DelegationRequired = 'T3 Code requires delegate_task for AI Office assignments.';
 
@@ -38,7 +38,7 @@ function checkClaude(input) {
   if (!model || !effort) throw new Error('Set explicit Claude Agent model and effort arguments.');
 
   const { validateSelection } = require('./model-selection.cjs');
-  const { claude } = require('./portable-office-models.json');
+  const { claude } = require('../config/portable-office-models.json');
   validateSelection(requestFromPrompt(prompt), { model, reasoning_effort: effort }, claude);
   checkWorkspaceRole(subagent_type, input, '.claude');
 }
@@ -124,7 +124,7 @@ function sessionContext(platform) {
     );
     return context.join('\n');
   }
-  const profiles = require('./portable-office-models.json')[platform].assessment.profiles;
+  const profiles = require('../config/portable-office-models.json')[platform].assessment.profiles;
   const mappings = profiles.map(({ tier, model, reasoning_effort }) => (
     platform === 'claude' ? `${tier} ${model}/${reasoning_effort}` : `${tier} ${model}`
   )).join(', ');

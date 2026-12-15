@@ -2,7 +2,7 @@ const fs = require('node:fs');
 const {createHash} = require('node:crypto');
 const {isDeepStrictEqual} = require('node:util');
 const {classifySelection, resolveProfiles} = require('./model-selection.cjs');
-const {tiers} = require('../references/model-policy.json');
+const {tiers} = require('../config/model-policy.json');
 
 const NO_REASONING = '__t3_no_reasoning_option__';
 const nonEmpty = value => typeof value === 'string' && value.trim().length > 0;
@@ -10,7 +10,7 @@ const driverKinds = ['codex', 'claudeAgent', 'antigravity'];
 const assignmentIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const hasOnly = (value, fields) => object(value) && Object.keys(value).every(key => fields.includes(key));
-const workTiers = {XS: 'T1', S: 'T2', M: 'T3', L: 'T4', XL: 'T5'};
+const {workSize: workTiers} = require('../config/workflow-policy.json');
 const reviewTypes = ['general_code_review', 'deep_important_code_review'];
 
 function targetOf(profile) {
@@ -240,7 +240,7 @@ function operatorProviderScope() {
   return scope;
 }
 
-function resolveT3Selection(request, capabilities, policy = require('./t3-model-policy.json')) {
+function resolveT3Selection(request, capabilities, policy = require('../config/t3-model-policy.json')) {
   const selection = classifySelection(request);
   const {providerInstanceId, excludedProviderInstanceIds = [], retryTier, avoidModels = []} = request;
   if (providerInstanceId !== undefined && !nonEmpty(providerInstanceId)) {

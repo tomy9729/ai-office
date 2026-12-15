@@ -3,13 +3,14 @@
 const assert = require('node:assert/strict');
 const {spawnSync} = require('node:child_process');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
 
 const installer = path.join(__dirname, 'install-portable-office.cjs');
 const hook = path.join(__dirname, 'portable-office-hook.cjs');
 const roleDir = path.join(__dirname, '../roles');
-const roles = fs.readdirSync(roleDir).filter(file => /^office-.*\.toml$/.test(file));
+const roles = fs.readdirSync(roleDir).filter(file => file.endsWith('.md') && file !== 'common.md');
 const {taskName} = require('./spawn-task-selection.cjs');
 const prompt = 'AI Office task: explorer_find_file__ao_find_file_or_code\nFind the fixture.';
 const env = {...process.env};
@@ -49,9 +50,9 @@ function fixture(t, platform) {
   const suffixes = platform === 'claude' ? [''] : ['-flash', '-pro'];
   assert.equal(fs.readdirSync(agents).length, roles.length * suffixes.length);
   for (const file of roles) {
-    const body = fs.readFileSync(path.join(roleDir, file), 'utf8').replace(/\r\n/g, '\n').split('"""')[1].trim();
+    const body = fs.readFileSync(path.join(roleDir, file), 'utf8').replace(/\r\n/g, '\n').split('\n\n').slice(2).join('\n\n').trim();
     for (const suffix of suffixes) {
-      const written = fs.readFileSync(path.join(agents, file.replace('.toml', suffix + '.md')), 'utf8');
+      const written = fs.readFileSync(path.join(agents, 'office-' + file.replace('.md', suffix + '.md')), 'utf8');
       assert.ok(written.includes(body), file);
     }
   }
@@ -104,7 +105,7 @@ test('Claude installer preserves settings and startup and checks the requested m
   const previous = fs.readFileSync(settings, 'utf8');
   const failed = install();
   assert.notEqual(failed.status, 0);
-  assert.match(failed.stderr, /unmanaged agent/);
+  assert.match(failed.stderr, /conflict/i);
   assert.equal(fs.readFileSync(unmanaged, 'utf8'), 'user-owned');
   assert.equal(fs.readFileSync(settings, 'utf8'), previous);
 });
@@ -208,4 +209,293 @@ test('model policy CLI selects the portable inventory and encodes provider-speci
   assert.equal(run(cli, ['validate', selection, '--runtime=antigravity']).status, 0);
   fs.writeFileSync(selection, JSON.stringify({taskType: 'find_file_or_code', model: 'flash', reasoning_effort: 't2'}));
   assert.notEqual(run(cli, ['validate', selection, '--runtime=antigravity']).status, 0);
+});
+
+const root = path.resolve(__dirname, '..');
+const sourceSetup = path.join(root, 'scripts', 'install', 'setup.cjs');
+
+function workspace(t) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ai office installer '));
+  t.after(() => fs.rmSync(dir, {recursive: true, force: true}));
+  return dir;
+}
+
+function profileRun(profile, host, setup = sourceSetup) {
+  return (action, ...flags) => {
+    const result = spawnSync(process.execPath, [setup, action, '--host', host, '--profile', profile, ...flags],
+      {encoding: 'utf8'});
+    assert.ifError(result.error);
+    return result.status === 0 ? JSON.parse(result.stdout) : {error: result.stderr, status: result.status};
+  };
+}
+
+const hosts = {
+  codex: {entry: 'AGENTS.md', settings: 'hooks.json', artifact: 'agents/office-explorer.toml'},
+  claude: {entry: 'CLAUDE.md', settings: 'settings.json', artifact: 'agents/office-explorer.md'},
+  antigravity: {entry: 'GEMINI.md', settings: 'hooks.json', artifact: 'agents/office-explorer-flash.md'},
+  't3-code': {entry: 'AGENTS.md', artifact: 'start-ai-office.ps1'},
+};
+
+for (const [host, files] of Object.entries(hosts)) {
+  test(host + ' init, doctor and rollback retain personal configuration', t => {
+    const profile = workspace(t);
+    const unrelated = {personal: {keep: true}};
+    const run = profileRun(profile, host);
+    const entry = path.join(profile, files.entry);
+    const artifact = path.join(profile, files.artifact);
+    const settings = files.settings && path.join(profile, files.settings);
+    const read = file => fs.readFileSync(file, 'utf8');
+    fs.writeFileSync(entry, '# Personal notes\r\nRead them first');
+    if (settings) fs.writeFileSync(settings, JSON.stringify(unrelated));
+
+    assert.match(run('doctor').error, /not initialized/);
+    assert.equal(fs.existsSync(path.join(profile, '.ai-office-install')), false);
+    const result = run('init');
+    assert.equal(result.action, 'init', result.error);
+    assert.ok(fs.existsSync(path.join(profile, result.backup)));
+    assert.match(read(entry), /^# Personal notes\r\nRead them first\n/);
+    assert.match(read(entry), /office-core.*SKILL\.md/);
+    assert.ok(fs.existsSync(artifact));
+    if (settings) assert.deepEqual(JSON.parse(read(settings)).personal, unrelated.personal);
+    assert.equal(run('init').changed, 0);
+    assert.equal(run('doctor').changed, 0);
+    assert.match(run('update').error, /--user-requested/);
+
+    fs.appendFileSync(entry, 'Keep later edits\n');
+    if (settings) {
+      const current = JSON.parse(read(settings));
+      current.personal.later = true;
+      const group = {hooks: [{type: 'command', command: 'user-command'}]};
+      current[host === 'antigravity' ? 'ai-office' : 'hooks'].PreToolUse.push(group);
+      fs.writeFileSync(settings, JSON.stringify(current));
+    }
+    assert.equal(run('doctor').changed, 0);
+    assert.equal(run('rollback').action, 'rollback');
+    assert.equal(read(entry), '# Personal notes\r\nRead them first\nKeep later edits\n');
+    assert.equal(fs.existsSync(artifact), false);
+    if (settings) {
+      const retained = JSON.parse(read(settings));
+      assert.deepEqual(retained.personal, {keep: true, later: true});
+      const hooks = retained[host === 'antigravity' ? 'ai-office' : 'hooks'];
+      assert.deepEqual(hooks, {PreToolUse: [{hooks: [{type: 'command', command: 'user-command'}]}]});
+    }
+    assert.match(run('doctor').error, /not initialized/);
+  });
+}
+
+function copyCheckout(dir) {
+  for (const pathname of [
+    'hosts', 'skills/office-core/SKILL.md', 'roles', 'config/portable-office-models.json',
+    'scripts/install/setup.cjs', 'scripts/install-portable-office.cjs', 'scripts/spawn-model-guard.cjs',
+    'scripts/portable-office-hook.cjs',
+  ]) {
+    const target = path.join(dir, pathname);
+    fs.mkdirSync(path.dirname(target), {recursive: true});
+    fs.cpSync(path.join(root, pathname), target, {recursive: true});
+  }
+  return path.join(dir, 'scripts', 'install', 'setup.cjs');
+}
+
+test('explicit update replaces relocated hooks, installs changed roles and rolls back one version', t => {
+  const dir = workspace(t);
+  const profile = path.join(dir, 'profile');
+  const previous = profileRun(profile, 'codex');
+  const initialized = previous('init');
+  assert.equal(initialized.action, 'init', initialized.error);
+  const entry = path.join(profile, 'AGENTS.md');
+  const originalEntry = fs.readFileSync(entry, 'utf8');
+  const config = path.join(profile, 'hooks.json');
+  const originalHooks = fs.readFileSync(config, 'utf8');
+  const checkout = path.join(dir, 'new checkout');
+  const current = profileRun(profile, 'codex', copyCheckout(checkout));
+  fs.appendFileSync(path.join(checkout, 'roles', 'explorer.md'), '\n\nAdditional explorer instructions.\n');
+  fs.unlinkSync(path.join(checkout, 'roles', 'reviewer.md'));
+  const agentDir = path.join(profile, 'agents');
+  const explorer = path.join(agentDir, 'office-explorer.toml');
+  const reviewer = path.join(agentDir, 'office-reviewer.toml');
+  const priorExplorer = fs.readFileSync(explorer, 'utf8');
+  assert.match(current('init').error, /explicit user request/);
+  assert.match(current('doctor').error, /Update required/);
+  const updated = current('update', '--user-requested');
+  assert.equal(updated.action, 'update', updated.error);
+  assert.notEqual(updated.backup, initialized.backup);
+  assert.equal(current('doctor').changed, 0);
+  assert.match(fs.readFileSync(explorer, 'utf8'), /Additional explorer instructions/);
+  assert.equal(fs.existsSync(reviewer), false);
+  const hooks = JSON.parse(fs.readFileSync(config, 'utf8')).hooks.PreToolUse.flatMap(group => group.hooks);
+  assert.equal(hooks.length, 1);
+  assert.match(hooks[0].command, /new checkout/);
+
+  assert.equal(current('rollback').action, 'rollback');
+  assert.equal(fs.readFileSync(entry, 'utf8'), originalEntry);
+  assert.equal(fs.readFileSync(config, 'utf8'), originalHooks);
+  assert.equal(fs.readFileSync(explorer, 'utf8'), priorExplorer);
+  assert.ok(fs.existsSync(reviewer));
+  assert.equal(previous('doctor').changed, 0);
+});
+
+test('managed changes block update and rollback without overwriting the profile', t => {
+  const profile = workspace(t);
+  const run = profileRun(profile, 'claude');
+  assert.equal(run('init').action, 'init');
+  const state = path.join(profile, '.ai-office-install', 'state.json');
+  const before = fs.readFileSync(state, 'utf8');
+  const agent = path.join(profile, 'agents', 'office-explorer.md');
+  fs.writeFileSync(agent, 'personal override');
+
+  assert.match(run('doctor').error, /Conflict: local change/);
+  assert.match(run('update', '--user-requested').error, /Conflict: local change/);
+  assert.match(run('rollback').error, /Conflict: changed since backup/);
+  assert.equal(fs.readFileSync(agent, 'utf8'), 'personal override');
+  assert.equal(fs.readFileSync(state, 'utf8'), before);
+});
+
+for (const host of ['claude', 'antigravity']) {
+  const files = hosts[host];
+  const scope = host === 'claude' ? 'hooks' : 'ai-office';
+  test(host + ' replaces relocated hooks exactly once in each event', t => {
+    const dir = workspace(t);
+    const profile = path.join(dir, 'profile');
+    const initial = profileRun(profile, host)('init');
+    assert.equal(initial.action, 'init', initial.error);
+    const config = path.join(profile, files.settings);
+    const oldHooks = fs.readFileSync(config, 'utf8');
+    const current = profileRun(profile, host, copyCheckout(path.join(dir, 'relocated checkout')));
+    const result = current('update', '--user-requested');
+    assert.equal(result.action, 'update', result.error);
+    assert.equal(current('doctor').changed, 0);
+    const hooks = JSON.parse(fs.readFileSync(config, 'utf8'))[scope];
+    for (const groups of Object.values(hooks)) {
+      const handlers = groups.flatMap(group => group.hooks ?? [group]);
+      assert.equal(handlers.length, 1);
+      assert.match(handlers[0].args?.[0] ?? handlers[0].command, /relocated checkout/);
+    }
+    assert.equal(current('rollback').action, 'rollback');
+    assert.equal(fs.readFileSync(config, 'utf8'), oldHooks);
+  });
+
+  test(host + ' migrates a verified legacy installation and can restore it', t => {
+    const profile = fs.realpathSync.native(workspace(t));
+    const agentDir = path.join(profile, 'agents');
+    const oldRoot = path.join(profile, 'previous checkout');
+    const roles = require('./install/legacy-portable-roles.json');
+    const {registerHooks} = require('./install-portable-office.cjs');
+    const backupRoles = new Map();
+    fs.mkdirSync(agentDir);
+    for (const [name, {description, instructions}] of Object.entries(roles)) {
+      for (const model of host === 'claude' ? [null] : ['flash', 'pro']) {
+        const agent = model ? name + '-' + model : name;
+        const file = path.join(agentDir, agent + '.md');
+        const modelFields = model ? ['subagent: true', 'mainAgent: false', 'model: ' + model] : [];
+        const oldGuide = '배정된 역할과 과업만 수행하세요. 공통 운영 규칙은 `' + path.join(oldRoot, 'SKILL.md') +
+          '`와 `' + path.join(oldRoot, 'references') + '`를 참조하세요.';
+        const content = ['---', '# Generated by AI Office from canonical roles', 'name: ' + agent,
+          'description: ' + JSON.stringify(description), ...modelFields, '---', '', instructions, '', oldGuide, ''].join('\n');
+        fs.writeFileSync(file, content);
+        backupRoles.set(file, content);
+      }
+    }
+    const settings = {personal: true};
+    registerHooks(host, agentDir, settings, {scriptsDir: path.join(oldRoot, 'scripts')});
+    const config = path.join(profile, files.settings);
+    const originalSettings = JSON.stringify(settings);
+    fs.writeFileSync(config, originalSettings);
+    const run = profileRun(profile, host);
+
+    assert.match(run('init').error, /unmanaged content/);
+    assert.match(run('migrate').error, /--user-requested/);
+    const role = path.join(profile, files.artifact);
+    fs.appendFileSync(role, 'Keep my personal change');
+    assert.match(run('migrate', '--user-requested').error, /unverified legacy role/);
+    fs.writeFileSync(role, backupRoles.get(role));
+    const groups = settings[scope].PreToolUse;
+    groups[0].hooks[0].timeout = 42;
+    fs.writeFileSync(config, JSON.stringify(settings));
+    assert.match(run('migrate', '--user-requested').error, /unverified legacy hooks/);
+    fs.writeFileSync(config, originalSettings);
+
+    const migration = run('migrate', '--user-requested');
+    assert.equal(migration.action, 'migrate', migration.error);
+    assert.ok(fs.existsSync(path.join(profile, migration.backup)));
+    assert.equal(run('doctor').changed, 0);
+    assert.equal(JSON.parse(fs.readFileSync(config, 'utf8')).personal, true);
+
+    assert.equal(run('rollback').action, 'rollback');
+    assert.equal(fs.readFileSync(config, 'utf8'), originalSettings);
+    for (const [file, content] of backupRoles) assert.equal(fs.readFileSync(file, 'utf8'), content);
+  });
+}
+
+test('Codex migrates exact legacy TOMLs, keeps guard options and rolls back intact', t => {
+  const profile = workspace(t);
+  const agents = path.join(profile, 'agents');
+  fs.mkdirSync(agents);
+  const roles = require('./install/legacy-portable-roles.json');
+  const originalRoles = new Map();
+  for (const [name, {description, instructions}] of Object.entries(roles)) {
+    const file = path.join(agents, name + '.toml');
+    const content = ['name = ' + JSON.stringify(name), 'description = ' + JSON.stringify(description),
+      'developer_instructions = """', instructions, '"""', ''].join('\r\n');
+    fs.writeFileSync(file, content);
+    originalRoles.set(file, content);
+  }
+  const guard = path.join(profile, 'previous checkout', 'scripts', 'spawn-model-guard.cjs').replace(/\\/g, '/');
+  const handler = {statusMessage: 'Checking the delegation model', timeout: 12, type: 'command',
+    command: 'node.exe "' + guard + '"'};
+  const personal = {type: 'command', command: 'personal-hook'};
+  const hooks = {PreToolUse: [{matcher: '^(Agent|.*spawn_agent)$', hooks: [personal, handler]}]};
+  const config = path.join(profile, 'hooks.json');
+  const originalConfig = JSON.stringify({personalConfig: true, hooks});
+  fs.writeFileSync(config, originalConfig);
+  const entry = path.join(profile, 'AGENTS.md');
+  const legacyEntry = '- Main은 모든 채팅 시작 시 skill catalog에 있는 ai-office의 SKILL.md를 읽고 적용한다. 현재 설치 경로는 ~/.codex/skills/ai-office/SKILL.md다.';
+  const personalEntry = '# AI Office 진입점\r\n\r\nQuoted: ' + legacyEntry + '\r\n' + legacyEntry + '\r\n' +
+    '- Keep Ponytail and all personal policies.\r\n\r\n# Personal notes\r\nKeep this text.\r\n';
+  fs.writeFileSync(entry, personalEntry);
+  const run = profileRun(profile, 'codex');
+  const changedRole = path.join(profile, hosts.codex.artifact);
+
+  assert.match(run('init').error, /unmanaged content/);
+  assert.match(run('migrate').error, /--user-requested/);
+  fs.appendFileSync(changedRole, '# Personal change');
+  assert.match(run('migrate', '--user-requested').error, /unverified legacy role/);
+  fs.writeFileSync(changedRole, originalRoles.get(changedRole));
+  handler.command += ' unexpected-arg';
+  fs.writeFileSync(config, JSON.stringify({hooks}));
+  assert.match(run('migrate', '--user-requested').error, /unverified legacy hooks/);
+  fs.writeFileSync(config, originalConfig);
+
+  fs.writeFileSync(entry, personalEntry + legacyEntry + '\r\n');
+  assert.match(run('migrate', '--user-requested').error, /duplicate legacy startup entries/);
+  assert.equal(fs.readFileSync(entry, 'utf8'), personalEntry + legacyEntry + '\r\n');
+  fs.writeFileSync(entry, personalEntry);
+
+  const migrated = run('migrate', '--user-requested');
+  assert.equal(migrated.action, 'migrate', migrated.error);
+  assert.ok(fs.existsSync(path.join(profile, migrated.backup)));
+  assert.equal(run('doctor').changed, 0);
+  const current = JSON.parse(fs.readFileSync(config, 'utf8'));
+  assert.equal(current.personalConfig, true);
+  const handlers = current.hooks.PreToolUse[0].hooks;
+  assert.equal(handlers.length, 2);
+  assert.deepEqual(handlers[0], personal);
+  assert.equal(handlers[1].statusMessage, handler.statusMessage);
+  assert.equal(handlers[1].timeout, handler.timeout);
+  assert.match(handlers[1].command, /spawn-model-guard\.cjs/);
+  assert.doesNotMatch(handlers[1].command, /previous checkout/);
+  assert.match(fs.readFileSync(changedRole, 'utf8'), /Generated by AI Office/);
+  const migratedEntry = fs.readFileSync(entry, 'utf8');
+  assert.equal(migratedEntry.split(/\r?\n/).includes(legacyEntry), false);
+  const block = /<!-- AI Office managed entry -->[\s\S]*?<!-- \/AI Office managed entry -->/.exec(migratedEntry)[0];
+  assert.equal(migratedEntry, personalEntry.replace('\r\n' + legacyEntry + '\r\n', '\r\n' + block + '\r\n'));
+  fs.writeFileSync(entry, migratedEntry.replace('Main reads ', 'Edited startup '));
+  assert.match(run('doctor').error, /Conflict: local change/);
+  assert.match(run('rollback').error, /Conflict: changed since backup/);
+  fs.writeFileSync(entry, migratedEntry + 'Later personal note\r\n');
+  assert.equal(run('doctor').changed, 0);
+
+  assert.equal(run('rollback').action, 'rollback');
+  assert.equal(fs.readFileSync(entry, 'utf8'), personalEntry + 'Later personal note\r\n');
+  assert.equal(fs.readFileSync(config, 'utf8'), originalConfig);
+  for (const [file, content] of originalRoles) assert.equal(fs.readFileSync(file, 'utf8'), content);
 });

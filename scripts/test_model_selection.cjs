@@ -4,9 +4,11 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
-const policy = require('../references/model-policy.json');
+const policy = require('../config/model-policy.json');
 const {loadInventory, resolveSelection, validateSelection, validateAntigravitySelection} = require('./model-selection.cjs');
-const {claude, antigravity} = require('./portable-office-models.json');
+const {claude, antigravity} = require('../config/portable-office-models.json');
+const office = require('./workflow/office.cjs');
+const workflowPolicy = require('../config/workflow-policy.json');
 
 const inventory = loadInventory();
 const resolve = request => resolveSelection(request, inventory);
@@ -267,4 +269,252 @@ test('CLI displays eligible profiles and rejects ineligible execution across pro
   const rejected = cli('validate');
   assert.equal(rejected.status, 1);
   assert.match(rejected.stderr, /ineligible/);
+});
+
+const request = (workTier, fields = {}) => ({
+  workTier, methodKnown: true, acceptanceKnown: true,
+  workVersion: 'diff-2', planVersion: 'plan-2', ...fields,
+});
+const row = (actor, version = 'diff-2', fields = {}) => ({actor, version, status: 'pass', proof: 'observed', ...fields});
+const ids = result => result.gates.map(gate => gate.id);
+const pr = row('main', 'diff-2', {prId: '123', sourceBranch: 'topic', targetBranch: 'main'});
+const baseEvidence = {implementation: [row('implementer')], integration: [row('main')], pr: [pr]};
+
+function evidenceEvents(input, evidence) {
+  const events = {};
+  const gates = [...ids(office.plan(input)), ...workflowPolicy.recording];
+  for (const id of gates) {
+    if (!evidence[id]) continue;
+    const after = (workflowPolicy.steps[id].prerequisites ?? []).flatMap(prior =>
+      (events[prior] ?? []).filter(event => event.status === 'pass').map(event => event.eventId));
+    events[id] = evidence[id].map((event, index) => ({eventId: id + '-' + index, after, ...event}));
+  }
+  return events;
+}
+
+function finish(input, evidence, recording) {
+  return office.complete({request: input, evidence: evidenceEvents(input, evidence), recording});
+}
+
+
+test('work tier minima preserve T1–T5 stage order and XL requires two independent reviewers', () => {
+  const tiers = [
+    ['XS', ['implementation','integration','pr']],
+    ['S', ['implementation','review','integration','pr']],
+    ['M', ['plan','implementation','review','test_plan','test','integration','pr']],
+    ['L', ['plan','plan_review','implementation','review','test_plan','test','final_review','integration','pr']],
+    ['XL', ['plan','plan_review','implementation','cross_review','test_plan','test','final_cross_review','integration','pr']],
+  ];
+  for (const [i, [workSize, expected]] of tiers.entries()) {
+    const result = office.plan({workSize, methodKnown: true, acceptanceKnown: true});
+    assert.equal(result.workTier, 'T' + (i + 1));
+    assert.deepEqual(ids(result), expected);
+    if (workSize === 'XL') assert.ok(result.gates.filter(gate => gate.id.includes('cross_review'))
+      .every(gate => gate.minimum === 2 && gate.independentOf === 'implementation'));
+  }
+});
+
+test('plan-only has no execution, PR, core writes or new ticket', () => {
+  const result = office.plan(request('T5', {mode: 'plan', coreChange: true}));
+  assert.deepEqual(ids(result), ['plan', 'plan_review']);
+  assert.equal(result.ticketRequired, false);
+  assert.equal(result.executionAllowed, false);
+});
+
+test('Planner Gate requests early user resolution and requires a planner for unclear T1', () => {
+  const blocked = request('T1', {unresolvedDecisions: ['retention']});
+  assert.equal(office.plan(blocked).plannerGate, 'NEED_INFO');
+  assert.equal(finish(blocked, baseEvidence).work_status, 'BLOCKED');
+  assert.equal(ids(office.plan(request('T1', {methodKnown: false})))[0], 'plan');
+});
+
+test('project mandatory checks add a TestPlanner and TestExecutor for T1', () => {
+  const input = request('T1', {requiredChecks: ['lint']});
+  assert.deepEqual(ids(office.plan(input)), ['implementation', 'test_plan', 'test','project_checks','integration','pr']);
+  const evidence = {...baseEvidence, test_plan: [row('test-planner')], test: [row('executor')],
+    project_checks: [row('executor', 'diff-2', {check: 'lint'})]};
+  assert.equal(finish(input, evidence).status, 'COMPLETED');
+  evidence.project_checks[0].version = 'diff-1';
+  assert.equal(finish(input, evidence).status, 'PARTIAL');
+});
+
+test('stale plans, test evidence and self-review cannot satisfy current T4 completion', () => {
+  const input = request('T4');
+  const evidence = {...baseEvidence, plan: [row('planner', 'plan-2')], plan_review: [row('planner', 'plan-2')],
+    review: [row('reviewer')], test_plan: [row('test-planner')], test: [row('executor', 'diff-1')],
+    final_review: [row('reviewer')]};
+  const result = finish(input, evidence);
+  assert.ok(result.unfinished.some(gate => gate.step === 'plan_review'));
+  assert.ok(result.unfinished.some(gate => gate.step === 'test'));
+  evidence.plan_review = [row('planner-2', 'plan-2')];
+  evidence.test = [row('executor')];
+  assert.equal(finish(input, evidence).status, 'COMPLETED');
+});
+
+test('revision-matched XL cross review excludes the implementer and duplicates at both review stages', () => {
+  const input = request('T5');
+  const review = [row('reviewer'), row('reviewer'), row('implementer')];
+  const evidence = {...baseEvidence, plan: [row('planner', 'plan-2')], plan_review: [row('planner-2', 'plan-2')],
+    cross_review: review, test_plan: [row('test-planner')], test: [row('executor')], final_cross_review: review};
+  const unfinished = finish(input, evidence).unfinished.map(gate => gate.step);
+  assert.ok(unfinished.includes('cross_review'));
+  assert.ok(unfinished.includes('final_cross_review'));
+  evidence.cross_review = [row('reviewer'), row('reviewer-2')];
+  evidence.final_cross_review = [row('reviewer'), row('reviewer-2')];
+
+  const current = evidenceEvents(input, evidence);
+  const replayed = {...current, final_cross_review: current.cross_review};
+  assert.ok(office.complete({request: input, evidence: replayed}).unfinished
+    .some(gate => gate.step === 'final_cross_review'));
+  const tooEarly = {...current, final_cross_review: current.final_cross_review.map(event => ({...event, after: []}))};
+  assert.ok(office.complete({request: input, evidence: tooEarly}).unfinished
+    .some(gate => gate.step === 'final_cross_review'));
+  assert.equal(finish(input, evidence).status, 'COMPLETED');
+});
+
+test('rework caps and repeated blockers prevent execution', () => {
+  const input = request('T5', {rework: {stage: 'implementation', implementationRounds: 2, remainingBlocker: true}});
+  assert.equal(office.plan(input).stopRework, true);
+  assert.equal(office.plan(input).executionAllowed, false);
+  assert.equal(office.complete({request: input}).status, 'BLOCKED');
+  input.rework.implementationRounds = 1;
+  assert.equal(office.plan(input).stopRework, false);
+  input.rework.repeatedWithoutEvidence = true;
+  assert.equal(office.plan(input).stopRework, true);
+});
+
+test('Core commit, push and authorized PR evidence are completion steps', () => {
+  const input = request('T1', {coreChange: true});
+  assert.deepEqual(ids(office.plan(input)).slice(-3), ['commit', 'push', 'pr']);
+  assert.deepEqual(finish(input, baseEvidence).unfinished.map(gate => gate.step),
+    ['commit', 'push', 'pr']);
+  assert.throws(() => office.plan(request('T1', {prRequired: false})), /prNotApplicableReason/);
+  assert.equal(office.plan(request('T1', {prRequired: false, prNotApplicableReason: 'No external review required'}))
+    .gates.some(gate => gate.id === 'pr'), false);
+});
+
+test('recording failure preserves completed work and follows configured recording scope', () => {
+  const input = request('T1');
+  assert.equal(finish(input, baseEvidence).recording_status, 'NOT_APPLICABLE');
+  const evidence = {...baseEvidence, report: [row('main')], index: [row('main')],
+    decision: [row('main')], dashboard: [row('main', undefined, {status:'blocked'})]};
+  const recording = {workspace: 'existing-root', decisionRequired: true};
+  const result = finish(input, evidence, recording);
+  assert.equal(result.work_status, 'COMPLETED');
+  assert.equal(result.recording_status, 'BLOCKED');
+  assert.equal(result.status, 'BLOCKED');
+  assert.deepEqual(result.recordingPending.map(gate => gate.step), ['dashboard']);
+
+  evidence.dashboard.push(row('main', undefined, {status: 'skipped'}));
+  evidence.dashboard.push(row('main'));
+  assert.equal(finish(input, evidence, recording).status, 'BLOCKED');
+  evidence.dashboard.push(row('main', undefined, {resolves: ['dashboard-0']}));
+  assert.equal(finish(input, evidence, recording).status, 'COMPLETED');
+});
+
+test('skills load only the baseline and triggered entries, covering eleven canonical paths', () => {
+  assert.deepEqual(office.skills().load.map(item => item.name), ['office-core', 'office-communication']);
+  const result = office.skills({needs: ['work','delegation','review','testing','recording','completion','maintenance']});
+  assert.equal(result.load.length, 11);
+  assert.ok(result.load.every(item => item.path === 'skills/' + item.name + '/SKILL.md'));
+});
+
+test('settings honor project scope, workspace alias, timezone and user-request updates', () => {
+  const config = office.settings({user: {ai_office_workspace: 'user-root', report_timezone: 'Asia/Seoul'},
+    project: {report_repository: 'project-root'}});
+  assert.equal(config.workspace, 'project-root');
+  assert.equal(config.workspaceKey, 'report_repository');
+  assert.equal(config.reportTimezone, 'Asia/Seoul');
+  assert.equal(config.updateAllowed, false);
+  assert.equal(office.settings({updateRequested: true}).updateAllowed, true);
+  const preferred = office.settings({project: {ai_office_workspace: 'primary', report_repository: 'alias'}});
+  assert.equal(preferred.workspace, 'primary');
+  assert.equal(preferred.reportTimezone, 'UTC');
+});
+
+test('native workflow chooses its highest ordered supported pair and remains compatible with the spawn validator', () => {
+  const modelRequest = {taskType: 'general_function'};
+  const inventory = loadInventory();
+  const first = office.select({request: modelRequest, inventory}).selected;
+  delete inventory.runtime.supported[first.model];
+  const result = office.select({request: modelRequest, inventory});
+  assert.notEqual(result.selected.model, first.model);
+  assert.deepEqual(result.selected, result.best);
+  assert.equal(validateSelection(modelRequest, result.selected, inventory).model, result.selected.model);
+  const exception = {...result.candidates.at(-1), reason: 'Task fit', evidence: 'Verified context requirement'};
+  assert.deepEqual(office.select({request: modelRequest, inventory, exception}).selected, result.candidates.at(-1));
+  assert.throws(() => office.select({request: modelRequest, inventory, exception: {...first, reason:'x', evidence:'y'}}),
+    /cannot override eligibility/);
+});
+
+test('native retries require known outcomes and retain the tier', () => {
+  const modelRequest = {taskType: 'git_commit'};
+  const first = office.select({request: modelRequest}).selected;
+  const attempt = {...first, executionState: 'before_start', reason: 'unavailable', evidence: 'Host denied execution'};
+  const next = office.select({request: modelRequest, attempts: [attempt]});
+  assert.equal(next.selected.tier, first.tier);
+  assert.notDeepEqual(next.selected, first);
+  assert.throws(() => office.select({request: modelRequest, attempts: [{...attempt, executionState: 'unknown'}]}),
+    /unknown execution/);
+});
+
+test('follow-up reuse validates selected model, reasoning, role, scope and independent evidence', () => {
+  const selection = office.select({request: {taskType: 'general_code_review'}});
+  const required = {role: 'Reviewer', scope: 'public contract'};
+  const existing = {...required, ...selection.selected, independent: true, configurationEvidence: 'Runtime metadata',
+    independenceEvidence: 'Different author'};
+  assert.equal(office.reuse({selection, existing, required}).reuse, true);
+  assert.equal(office.reuse({selection, existing: {...existing, independent:false}, required}).reuse, false);
+  assert.equal(office.reuse({selection, existing: {...existing, scope:'different work'}, required}).reuse, false);
+});
+
+test('T3 review selects only the ranked cross-company candidate and the CLI emits JSON', () => {
+  const provider = (providerInstanceId, driverKind, id, option, value) => ({
+    providerInstanceId, driverKind, canRunChildTask: true, canRunCrossProviderChildTask: true, constraints: [],
+    models: [{id, options: [{id: option, values: [value]}]}],
+  });
+  const modelRequest = {taskType: 'general_code_review', avoidModels: ['gpt-6.2-sol'], routing: {
+    policyVersion: 2, role: 'Reviewer', assignmentId: '12345678-1234-4123-8123-123456789abc',
+    workSize: 'M', implementationProviderInstanceIds: ['codex-main'],
+  }};
+  const capabilities = {inheritedProviderInstanceId: 'codex-main', runtimeMode: 'full-access', providers: [
+    provider('codex-main', 'codex', 'gpt-6.2-sol', 'reasoningEffort', 'medium'),
+    provider('claude-team', 'claudeAgent', 'claude-sonnet-5-5', 'effort', 'medium'),
+  ]};
+  const input = {request: modelRequest, host: 't3', capabilities};
+  const run = spawnSync(process.execPath, [path.join(__dirname, 'workflow', 'office.cjs'), 'select'], {
+    input: JSON.stringify(input), encoding: 'utf8',
+  });
+  assert.equal(run.status, 0, run.stderr);
+  const result = JSON.parse(run.stdout);
+  assert.equal(result.routing.reviewCoverage, 'independent_family');
+  assert.equal(result.selected.target.providerInstanceId, 'claude-team');
+  assert.deepEqual(result.selected, result.candidates[0]);
+});
+
+test('completion preserves pre-version blockers and rejects pass evidence for an unconfirmed version', () => {
+  for (const [gate, input] of [
+    ['implementation', request('T1', {workVersion: undefined})],
+    ['plan', request('T3', {mode: 'plan', planVersion: undefined})],
+  ]) {
+    const blocked = {eventId: 'before-version', status: 'blocked', proof: 'Required access unavailable'};
+    const allegedPass = {eventId: 'unconfirmed-pass', status: 'pass', actor: 'assignee', version: 'unconfirmed',
+      proof: 'An unconfirmed work result', resolves: [blocked.eventId]};
+    const evidence = {[gate]: [blocked, allegedPass]};
+    const result = office.complete({request: input, evidence});
+    assert.equal(result.work_status, 'BLOCKED');
+    assert.deepEqual(result.unfinished[0], {step: gate, reason: 'blocked'});
+    const unsupported = office.complete({request: input, evidence: {[gate]: [allegedPass]}});
+    assert.equal(unsupported.work_status, 'PARTIAL');
+    assert.deepEqual(unsupported.unfinished[0], {step: gate, reason: 'missing_or_stale_evidence'});
+  }
+
+  const input = request('T1');
+  const evidence = {...baseEvidence, implementation: [
+    {eventId: 'before-version', status: 'blocked', proof: 'Required access unavailable'},
+    row('implementer'),
+  ]};
+  assert.equal(finish(input, evidence).work_status, 'BLOCKED');
+  evidence.implementation.splice(1, 1, row('implementer', 'diff-2', {resolves: ['before-version']}));
+  assert.equal(finish(input, evidence).work_status, 'COMPLETED');
 });

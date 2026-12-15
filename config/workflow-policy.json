@@ -1,0 +1,220 @@
+{
+  "schemaVersion": 1,
+  "workSize": {
+    "XS": "T1",
+    "S": "T2",
+    "M": "T3",
+    "L": "T4",
+    "XL": "T5"
+  },
+  "steps": {
+    "plan": {
+      "role": "Planner",
+      "minimum": 1,
+      "version": "plan"
+    },
+    "plan_review": {
+      "role": "Planner",
+      "minimum": 1,
+      "version": "plan",
+      "independentOf": "plan",
+      "prerequisites": [
+        "plan"
+      ]
+    },
+    "implementation": {
+      "role": "Implementer",
+      "minimum": 1,
+      "version": "work",
+      "prerequisites": [
+        "plan",
+        "plan_review"
+      ]
+    },
+    "review": {
+      "role": "Reviewer",
+      "minimum": 1,
+      "version": "work",
+      "independentOf": "implementation",
+      "prerequisites": [
+        "implementation"
+      ]
+    },
+    "cross_review": {
+      "role": "Reviewer",
+      "minimum": 2,
+      "version": "work",
+      "independentOf": "implementation",
+      "prerequisites": [
+        "implementation"
+      ]
+    },
+    "test_plan": {
+      "role": "TestPlanner",
+      "minimum": 1
+    },
+    "test": {
+      "role": "TestExecutor",
+      "minimum": 1,
+      "version": "work",
+      "independentOf": "test_plan",
+      "prerequisites": [
+        "implementation",
+        "review",
+        "cross_review",
+        "test_plan"
+      ]
+    },
+    "final_review": {
+      "role": "Reviewer",
+      "minimum": 1,
+      "version": "work",
+      "independentOf": "implementation",
+      "prerequisites": [
+        "test",
+        "project_checks"
+      ]
+    },
+    "final_cross_review": {
+      "role": "Reviewer",
+      "minimum": 2,
+      "version": "work",
+      "independentOf": "implementation",
+      "prerequisites": [
+        "test",
+        "project_checks"
+      ]
+    },
+    "project_checks": {
+      "role": "Main",
+      "version": "work",
+      "prerequisites": [
+        "implementation",
+        "review",
+        "cross_review",
+        "test_plan"
+      ]
+    },
+    "integration": {
+      "role": "Main",
+      "minimum": 1,
+      "version": "work",
+      "prerequisites": [
+        "plan",
+        "plan_review",
+        "implementation",
+        "review",
+        "cross_review",
+        "test",
+        "project_checks",
+        "final_review",
+        "final_cross_review"
+      ]
+    },
+    "pr": {
+      "role": "Main",
+      "minimum": 1,
+      "version": "work",
+      "prerequisites": [
+        "integration",
+        "push"
+      ]
+    },
+    "commit": {
+      "role": "Main",
+      "minimum": 1,
+      "version": "work",
+      "prerequisites": [
+        "integration"
+      ]
+    },
+    "push": {
+      "role": "Main",
+      "minimum": 1,
+      "version": "work",
+      "prerequisites": [
+        "commit"
+      ]
+    },
+    "report": {
+      "role": "Main",
+      "minimum": 1
+    },
+    "index": {
+      "role": "Main",
+      "minimum": 1,
+      "prerequisites": [
+        "report"
+      ]
+    },
+    "decision": {
+      "role": "Main",
+      "minimum": 1,
+      "prerequisites": [
+        "index"
+      ]
+    },
+    "dashboard": {
+      "role": "Main",
+      "minimum": 1,
+      "prerequisites": [
+        "index",
+        "decision"
+      ]
+    }
+  },
+  "tiers": {
+    "T1": [
+      "implementation",
+      "integration"
+    ],
+    "T2": [
+      "implementation",
+      "review",
+      "integration"
+    ],
+    "T3": [
+      "plan",
+      "implementation",
+      "review",
+      "test_plan",
+      "test",
+      "integration"
+    ],
+    "T4": [
+      "plan",
+      "plan_review",
+      "implementation",
+      "review",
+      "test_plan",
+      "test",
+      "final_review",
+      "integration"
+    ],
+    "T5": [
+      "plan",
+      "plan_review",
+      "implementation",
+      "cross_review",
+      "test_plan",
+      "test",
+      "final_cross_review",
+      "integration"
+    ]
+  },
+  "recording": [
+    "report",
+    "index",
+    "decision",
+    "dashboard"
+  ],
+  "rework": {
+    "planLimit": 2,
+    "implementationLimit": 2
+  },
+  "statuses": [
+    "COMPLETED",
+    "PARTIAL",
+    "BLOCKED"
+  ]
+}

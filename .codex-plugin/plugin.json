@@ -1,0 +1,16 @@
+{
+  "name": "ai-office",
+  "version": "1.0.0",
+  "description": "Coordinate delegated work, review, testing, and reporting across supported agent hosts.",
+  "author": {
+    "name": "tomy9729"
+  },
+  "repository": "https://github.com/tomy9729/ai-office",
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "AI Office",
+    "shortDescription": "Coordinate agent work and verify completion.",
+    "developerName": "tomy9729",
+    "category": "Productivity"
+  }
+}

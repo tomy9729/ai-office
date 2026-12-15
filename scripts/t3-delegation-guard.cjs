@@ -2,7 +2,7 @@
 
 const {isDeepStrictEqual} = require('node:util');
 const {resolveT3Selection} = require('./t3-model-selection.cjs');
-const {taskTypes} = require('../references/model-policy.json');
+const {taskTypes} = require('../config/model-policy.json');
 
 const header = 'AI Office delegation: ';
 const metadataFields = ['request', 'providerRestriction'];

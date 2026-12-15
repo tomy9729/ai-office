@@ -1,6 +1,6 @@
 # Plan 및 보고 템플릿
 
-공통 작성 기준은 [SKILL.md의 공통 응답·문서 스타일](../SKILL.md#공통-응답문서-스타일)을 따릅니다. 항목명은 굵게 쓰고 자연스러운 문장과 충분한 근거를 사용합니다. 비교·배정은 표를 사용하고 길이를 제한하지 않습니다. 모든 착수·진행·최종 응답이 보고이며 일반 질의응답·아이디어·확인 질문도 짧은 보고로 작성합니다. 상위 지침과 사용자 명시 출력 제약을 우선하며 Plan Mode는 기존 단일 `<proposed_plan>`을 유지합니다. 채팅 양식 때문에 매 응답마다 파일을 만들지 않습니다.
+공통 작성 기준은 [SKILL.md의 공통 응답·문서 스타일](../skills/office-communication/SKILL.md)을 따릅니다. 항목명은 굵게 쓰고 자연스러운 문장과 충분한 근거를 사용합니다. 비교·배정은 표를 사용하고 길이를 제한하지 않습니다. 모든 착수·진행·최종 응답이 보고이며 일반 질의응답·아이디어·확인 질문도 짧은 보고로 작성합니다. 상위 지침과 사용자 명시 출력 제약을 우선하며 Plan Mode는 기존 단일 `<proposed_plan>`을 유지합니다. 채팅 양식 때문에 매 응답마다 파일을 만들지 않습니다.
 
 ## Ticket 정보
 
@@ -15,13 +15,13 @@ Final MD: 종료 시 보정값 (선택)
 Report / Decision: 관련 기록 링크 또는 없음
 ```
 
-티켓 비대상 작업에서는 Ticket과 Title 필드를 생략한다. 위 Ticket 정보는 기존 업무·기록용 metadata이며 Plan Mode의 현재 단계나 티켓 발급을 강제하지 않는다. 발급·예약·후속 요청 규칙은 [SKILL.md](../SKILL.md)의 업무 티켓을 따른다. 상태는 별도 생명주기가 아닌 기존 최종 보고 상태다. 동시 발급 가능성을 배제할 수 없으면 전체 UUID를 기본으로 사용한다. 순번 예시는 직렬 발급과 배타적 예약이 가능한 환경에만 적용한다.
+티켓 비대상 작업에서는 Ticket과 Title 필드를 생략한다. 위 Ticket 정보는 기존 업무·기록용 metadata이며 Plan Mode의 현재 단계나 티켓 발급을 강제하지 않는다. 발급·예약·후속 요청 규칙은 [업무 티켓](../skills/office-recording/SKILL.md#티켓-발급)을 따른다. 상태는 별도 생명주기가 아닌 기존 최종 보고 상태다. 동시 발급 가능성을 배제할 수 없으면 전체 UUID를 기본으로 사용한다. 순번 예시는 직렬 발급과 배타적 예약이 가능한 환경에만 적용한다.
 
 ## Plan Mode 업무 계획서
 
 AI Office가 활성화된 Plan Mode의 최종 계획은 별도 명령 없이 `<proposed_plan>` 안에 `AI OFFICE · WORK ORDER`와 실행 계획을 하나의 문서로 작성한다. 계획 파일 생성은 요구하지 않는다. 실제 답변은 S/M/L 중 하나만 선택해 `<proposed_plan>` 블록 하나만 출력한다. 아래 S/M/L은 작성 양식과 업무 예시이며 실제 조사·배정·수행 완료를 주장하지 않는다. 대괄호 항목은 확인한 사실과 결정으로 채우고 해당 없는 선택 항목은 삭제한다.
 
-Plan Mode에서는 읽기 전용으로 조사하고 구현에 중요한 미확정 사항을 최종 계획 전에 해소한다. 명시적 요구사항과 조사로 확정할 암묵적 요구사항을 구분한다. 코드 수정·Agent 구현 시작·commit·push·PR은 실행으로 전환한 뒤 진행한다. 계획·계획 리뷰·공백 검토는 [Planner Gate](../SKILL.md#planner-gate)와 [업무 티어별 절차](../SKILL.md#최소-절차와-검증-선택)에 따라 읽기 전용으로 배정한다. Main은 분석·판단·통합, Sub Agent는 배정된 계획·구현·검증·commit을 담당한다. 기존 공식 Role을 사용하며 Researcher/Developer는 Explorer/Implementer의 설명용 별칭이다. 아래 실행 배정은 예시이며 실제 업무 티어에 맞춰 역할과 순서를 정한다.
+Plan Mode에서는 읽기 전용으로 조사하고 구현에 중요한 미확정 사항을 최종 계획 전에 해소한다. 명시적 요구사항과 조사로 확정할 암묵적 요구사항을 구분한다. 코드 수정·Agent 구현 시작·commit·push·PR은 실행으로 전환한 뒤 진행한다. 계획·계획 리뷰·공백 검토는 [Planner Gate](../skills/office-planning/SKILL.md#planner-gate)와 [업무 티어별 절차](../skills/office-workflow/SKILL.md#최소-절차와-검증-선택)에 따라 읽기 전용으로 배정한다. Main은 분석·판단·통합, Sub Agent는 배정된 계획·구현·검증·commit을 담당한다. 기존 공식 Role을 사용하며 Researcher/Developer는 Explorer/Implementer의 설명용 별칭이다. 아래 실행 배정은 예시이며 실제 업무 티어에 맞춰 역할과 순서를 정한다.
 
 S/M/L 모두 본문 제목은 `목표와 범위` → `접근과 결정 근거` → `실행 순서와 담당` → `검증과 완료 기준` 순서의 네 개를 사용한다. 업무명·목적·Main 책임·Size·Estimated MD와 실제 위험을 담는다. 업무 티어와 근거는 실행 순서에 적는다. 우선순위는 작업 순서를 결정할 때만 추가하고 현재 단계는 `계획 수립`으로 쓴다. 기존 AO 티켓이 있으면 제목 아래 Ticket을 한 번 표시하고 없으면 항목을 생략한다. 계획을 위해 티켓·새 번호·Report 예약을 만들지 않는다. 보고자는 `Main · 업무 조율`, 명시 요청한 모델은 requested_model로 표시하며 요청이 없으면 모델 항목을 생략한다.
 
@@ -176,20 +176,20 @@ Main은 [모델 선택 정책](model-selection.md)에 따라 작업 유형을 �
 
 역할 책임은 모델과 독립적입니다. 범위가 정해진 원인 조사는 Explorer, 알려진 원인 수정은 Implementer, 승인된 TestPlanner 계획 실행은 TestExecutor, 실질 판단이 필요한 독립 리뷰는 Reviewer에 맡기며 구현 agent를 Reviewer로 재사용하지 않습니다.
 
-현재 collaboration.spawn_agent 호출의 task_name은 `role_model_action_target` 형식으로 둘 수 있습니다. 실제 모델 ID가 확인된 경우에만 그 값을 정규화해 모델 부분으로 쓰고, 그렇지 않으면 `role_action_target`을 사용합니다. action_target은 수행 내용과 대상이 드러나는 짧고 구체적인 영문 snake_case입니다. 할당 메시지에는 원래 제목을 병기합니다. 생성 직후 agent 경로의 task_name을 확인합니다.
+현재 collaboration.spawn_agent 호출의 task_name에는 `role_model_action_target__ao_<task_type>`을 사용합니다. 실제 모델 ID가 확인된 경우에만 그 값을 정규화해 모델 부분으로 쓰고, 그렇지 않으면 `role_action_target__ao_<task_type>`을 사용합니다. action_target은 수행 내용과 대상이 드러나는 짧고 구체적인 영문 snake_case입니다. 할당 메시지에는 원래 제목을 병기합니다. 생성 직후 agent 경로의 task_name을 확인합니다.
 
 | task_name | 표시 제목 |
 |---|---|
-| `planner_define_dashboard_scope` | Planner · 대시보드 요구사항 정의 |
-| `explorer_trace_login_api` | Explorer · 로그인 API 호출 흐름 조사 |
-| `implementer_[model]_fix_ap_tree` | Implementer · [실제 모델 ID] · AP 트리 수정 |
-| `reviewer_[model]_review_chart_diff` | Reviewer · [실제 모델 ID] · 차트 diff 판단 리뷰 |
-| `qa_[model]_check_tree_selection` | QA · [실제 모델 ID] · 트리 선택 동작 검증 |
+| `planner_define_dashboard_scope__ao_simple_execution_plan` | Planner · 대시보드 요구사항 정의 |
+| `explorer_trace_login_api__ao_existing_flow_analysis` | Explorer · 로그인 API 호출 흐름 조사 |
+| `implementer_[model]_fix_ap_tree__ao_general_bug_fix` | Implementer · [실제 모델 ID] · AP 트리 수정 |
+| `reviewer_[model]_review_chart_diff__ao_general_code_review` | Reviewer · [실제 모델 ID] · 차트 diff 판단 리뷰 |
+| `qa_[model]_check_tree_selection__ao_cross_agent_consistency_validation` | QA · [실제 모델 ID] · 트리 선택 동작 검증 |
 
-명시 요청이 없고 독립 확인 모델도 없으면 모델 부분을 생략하고 requested_model 항목도 생략합니다. 작성·runtime 적용과 정확한 UI 표시의 제한은 [SKILL.md](../SKILL.md)의 담당자 표시 제목을 따릅니다.
+명시 요청이 없고 독립 확인 모델도 없으면 모델 부분을 생략하고 requested_model 항목도 생략합니다. 작성·runtime 적용과 정확한 UI 표시의 제한은 [담당자 표시 제목](../skills/office-delegation/SKILL.md#담당자-표시-제목)을 따릅니다.
 ## Planner·Questioner 결과 전달
 
-요구사항 전달에는 Planner와 Questioner 두 역할이 있다. 배정 기준은 [Planner Gate](../SKILL.md#planner-gate), READY 실행 명세와 NEED_INFO/PLANNER_PASS의 필수 내용은 [Planner 운영](planner.md#main-전달)을 사용한다. 정식 계획 작성 담당 Planner는 Main의 PLANNER_PASS 판단 이후에도 계획 버전과 READY 실행 명세를 반환한다. T4·T5의 독립 계획 리뷰 담당 Planner는 검토한 버전과 통과 또는 근거가 명시된 필수 수정 사항을 공통 담당자 보고에 쓴다. 중요한 질문은 Main이 먼저 도착한 결과부터 즉시 중계하고, 사용자 확정 사항과 직접 판단한 가역적 결정을 구분한다.
+요구사항 전달에는 Planner와 Questioner 두 역할이 있다. 배정 기준은 [Planner Gate](../skills/office-planning/SKILL.md#planner-gate), READY 실행 명세와 NEED_INFO/PLANNER_PASS의 필수 내용은 [Planner 운영](planner.md#main-전달)을 사용한다. 정식 계획 작성 담당 Planner는 Main의 PLANNER_PASS 판단 이후에도 계획 버전과 READY 실행 명세를 반환한다. T4·T5의 독립 계획 리뷰 담당 Planner는 검토한 버전과 통과 또는 근거가 명시된 필수 수정 사항을 공통 담당자 보고에 쓴다. 중요한 질문은 Main이 먼저 도착한 결과부터 즉시 중계하고, 사용자 확정 사항과 직접 판단한 가역적 결정을 구분한다.
 
 ## Agent 할당
 
@@ -203,14 +203,14 @@ Main은 [모델 선택 정책](model-selection.md)에 따라 작업 유형을 �
 Ticket / Title: [발급된 ID와 업무 제목; 비대상이면 생략]
 표시 제목 / task_name: [Role · Model · Task / role_model_action_target__ao_<task_type>]
 requested_model / reasoning_effort: [실제 생성 인자에 사용한 값]
-공통 지침: [접근 가능한 역할 TOML과 SKILL 보고 규칙 링크]
+공통 지침: [공통 역할 Markdown·배정 역할 Markdown·보고 규칙 링크]
 ```
 
-예: UI 재조회에서 이전 선택이 남는 문제를 배정할 때, 기존 선택·해제 동작을 보존하고 새 조회의 선택 초기화 시나리오를 검증 조건으로 적는다. 권한 변경은 독립 Reviewer와 권한 경계 검증이 필요하다. 선택 기준은 [SKILL.md](../SKILL.md#최소-절차와-검증-선택)를 따른다.
+예: UI 재조회에서 이전 선택이 남는 문제를 배정할 때, 기존 선택·해제 동작을 보존하고 새 조회의 선택 초기화 시나리오를 검증 조건으로 적는다. 권한 변경은 독립 Reviewer와 권한 경계 검증이 필요하다. 선택 기준은 [SKILL.md](../skills/office-workflow/SKILL.md#최소-절차와-검증-선택)를 따른다.
 
 ## Agent 결과
 
-Sub Agent의 채팅 결과는 아래 담당자 보고 양식을 사용한다. 제목과 발급된 Ticket 다음에 보고자를 표시하며 티켓 미발급이면 제목 바로 다음에 표시한다. Sub Agent는 [SKILL.md의 공통 응답·문서 스타일](../SKILL.md#공통-응답문서-스타일)에 있는 실제 배정 Role과 기존 직무의 대응을 사용한다. 식별·관측·요청 모델 정보는 담당 직무·업무 안에 유지하고 직무별 양식을 추가하지 않는다.
+Sub Agent의 채팅 결과는 아래 담당자 보고 양식을 사용한다. 제목과 발급된 Ticket 다음에 보고자를 표시하며 티켓 미발급이면 제목 바로 다음에 표시한다. Sub Agent는 [SKILL.md의 공통 응답·문서 스타일](../skills/office-communication/SKILL.md)에 있는 실제 배정 Role과 기존 직무의 대응을 사용한다. 식별·관측·요청 모델 정보는 담당 직무·업무 안에 유지하고 직무별 양식을 추가하지 않는다.
 
 ```markdown
 ### 담당자 보고 · 업무명
@@ -368,7 +368,7 @@ Model 열에는 명시 요청한 requested_model만 적으며 요청이 없으�
 
 ## 최종 보고와 기록
 
-채팅 보고 양식과 아래 저장 보고서의 metadata·제목·저장 정책은 별개다. 저장 보고서는 `# Ticket ID · 업무 제목`을 유지하며 매 채팅 응답마다 생성하지 않는다. 기록 대상과 완료 조건은 [SKILL.md](../SKILL.md)의 보고 규칙을 따른다. Workspace 설정이 없으면 대화의 최종 보고로 충분하다. 지정되어 있으면 보고서는 `<Workspace>/Reports/YYYY/MM/Ticket-ID-작업명.md`에 저장하며 INDEX와 필요한 결정 기록도 갱신한다. 순번 티켓은 발급 때 예약한 파일을 최종 보고로 갱신한다. 날짜는 사용자 또는 프로젝트의 `report_timezone` 기준이며 없으면 제공된 현지 시간, 그것도 없으면 UTC를 사용하고 표시한다. 다른 작업의 기존 파일은 덮어쓰지 않는다. 신규 순번 예약이 충돌하면 목록을 다시 확인하고 다음 번호를 발급하며 작업명 suffix로 번호 충돌을 회피하지 않는다. 안전한 순번 발급이 불가능하면 전체 UUID 대체 형식과 제한을 보고한다. 짧고 실용적으로 쓰며 사고 과정, 대화, 원시 로그를 덤프하지 않는다. 불필요한 항목은 생략할 수 있지만 결과·검증·남은 사항·상태는 확인 가능해야 한다. 없는 사항은 `없음`이라 쓰고, 실행하지 않은 검증을 수행했다고 쓰지 않는다.
+채팅 보고 양식과 아래 저장 보고서의 metadata·제목·저장 정책은 별개다. 저장 보고서는 `# Ticket ID · 업무 제목`을 유지하며 매 채팅 응답마다 생성하지 않는다. 기록 대상과 완료 조건은 [보고와 완료 규칙](../skills/office-completion/SKILL.md)을 따른다. Workspace 설정이 없으면 대화의 최종 보고로 충분하다. 지정되어 있으면 보고서는 `<Workspace>/Reports/YYYY/MM/Ticket-ID-작업명.md`에 저장하며 INDEX와 필요한 결정 기록도 갱신한다. 순번 티켓은 발급 때 예약한 파일을 최종 보고로 갱신한다. 날짜는 사용자 또는 프로젝트의 `report_timezone` 기준이며 없으면 제공된 현지 시간, 그것도 없으면 UTC를 사용하고 표시한다. 다른 작업의 기존 파일은 덮어쓰지 않는다. 신규 순번 예약이 충돌하면 목록을 다시 확인하고 다음 번호를 발급하며 작업명 suffix로 번호 충돌을 회피하지 않는다. 안전한 순번 발급이 불가능하면 전체 UUID 대체 형식과 제한을 보고한다. 짧고 실용적으로 쓰며 사고 과정, 대화, 원시 로그를 덤프하지 않는다. 불필요한 항목은 생략할 수 있지만 결과·검증·남은 사항·상태는 확인 가능해야 한다. 없는 사항은 `없음`이라 쓰고, 실행하지 않은 검증을 수행했다고 쓰지 않는다.
 
 ```markdown
 ---
@@ -416,6 +416,6 @@ metadata에는 실제 확인된 값만 기록한다. `agents`는 실제 참여 �
 
 배정별 추가 실행 정보가 확인되면 `provider_family`, `difficulty`, `elapsed_ms`, `trigger_reason`, `transition_reason`, `policy_version`, `usage_sources`, `test_outcome`, `review_outcome`을 선택적으로 기록한다. 재시도는 새 배정에 `retry_of`를 추가하고, 같은 시도의 실제 모델이나 검증 결과를 뒤늦게 확인하면 해당 배정을 갱신한다. 실행 집계용 필드에는 식별자와 관측값만 적고 프롬프트·코드·로그 원문과 비밀값은 넣지 않는다.
 
-업무 완료 조건은 [SKILL.md](../SKILL.md#보고와-완료), metadata와 기록 재개·복구 절차는 [workspace.md](workspace.md#업무와-기록-완료)를 따른다. 선택 문자열 recording_issue에는 확인된 기록 실패 단계와 이유만 적으며 생략·빈 값·null은 이유 미기록이다. 해결되면 생략하거나 null로 갱신한다. 과거 이유는 추정하지 않는다.
+업무 완료 조건은 [SKILL.md](../skills/office-completion/SKILL.md), metadata와 기록 재개·복구 절차는 [workspace.md](workspace.md#업무와-기록-완료)를 따른다. 선택 문자열 recording_issue에는 확인된 기록 실패 단계와 이유만 적으며 생략·빈 값·null은 이유 미기록이다. 해결되면 생략하거나 null로 갱신한다. 과거 이유는 추정하지 않는다.
 
 큰 재작업·재위임은 배정별 모델 기록에 더해 확인된 원인(모델 선택·맥락 부족·요구 변경)을 본문에 짧게 남긴다. 재발 버그·중요한 기술 선택의 재사용 지식은 `원인 → 다음 판단 기준 → 근거 링크`로 기존 Report·Decision을 갱신한다.

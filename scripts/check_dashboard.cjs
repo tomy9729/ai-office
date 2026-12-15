@@ -1,6 +1,6 @@
 // Run: node scripts/check_dashboard.cjs. Synthetic data; no browser packages.
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
-const {routing:{providerWeights:t3_provider_weights}}=require('./t3-model-policy.json');
+const {routing:{providerWeights:t3_provider_weights}}=require('../config/t3-model-policy.json');
 const html=fs.readFileSync(require('node:path').join(__dirname,'dashboard.html'),'utf8');
 class Element {
   constructor(tag){this.tag=tag;this.children=[];this.events={};this.attrs={};this.style={};this.textContent='';}

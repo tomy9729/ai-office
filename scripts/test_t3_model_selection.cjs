@@ -374,7 +374,7 @@ test('version 2 scores only the classified tier with configurable job weights, t
     assert.deepEqual(search.target, target('gemini-main', 'gemini-4-hydrogen', {thought_level: 'medium'}));
     assert.ok(search.scoreBreakdown.taskFit > 0);
   }
-  const policy = structuredClone(require('./t3-model-policy.json'));
+  const policy = structuredClone(require('../config/t3-model-policy.json'));
   policy.routing.taskWeights.general_function = {roleFit: 0, context: 100, toolUse: 0, speed: 0, efficiency: 0};
   const reweighted = resolveT3Selection(impl, capabilities(), policy);
   assert.deepEqual(targets(reweighted), targets(result));
@@ -392,7 +392,7 @@ test('a Carbon override requires an assessed policy profile as well as runtime s
   assert.deepEqual(result.candidates, []);
   assert.ok(result.exclusions.some(item => item.model === model && item.reason === 'not_in_policy'));
 
-  const policy = structuredClone(require('./t3-model-policy.json'));
+  const policy = structuredClone(require('../config/t3-model-policy.json'));
   policy.profiles.push({driverKind: 'antigravity', model, tier: 'T4',
     reasoning: {id: 'thought_level', value: 'high'}, rationale: 'Assessed Carbon profile'});
   const configured = resolveT3Selection(request, capabilities(), policy);
@@ -408,7 +408,7 @@ test('version 2 requires a canonical assignment ID and complete positive provide
   }
 
   const request = v2('run_tests', 'TestExecutor');
-  const policy = structuredClone(require('./t3-model-policy.json'));
+  const policy = structuredClone(require('../config/t3-model-policy.json'));
   for (const invalid of [undefined, 0, -1, Infinity, '35']) {
     policy.routing.providerWeights.codex = invalid;
     assert.throws(() => resolveT3Selection(request, capabilities(), policy), /provider weights/);
@@ -485,7 +485,7 @@ test('ties ignore inventory order and inherited provider and rank the same exact
   caps.providers.push(extra);
   const request = v2('general_function', 'Implementer');
   const result = targets(resolve(request, caps));
-  const policy = structuredClone(require('./t3-model-policy.json'));
+  const policy = structuredClone(require('../config/t3-model-policy.json'));
   policy.profiles.reverse();
   caps.providers.reverse();
   caps.inheritedProviderInstanceId = extra.providerInstanceId;

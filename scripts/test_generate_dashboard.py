@@ -259,12 +259,16 @@ estimated_md: 1
 
     def test_operating_docs_allow_missing_display_information(self):
         core = Path(__file__).resolve().parent.parent
-        for name in ("SKILL.md", "README.md", "references/templates.md"):
+        delegation = "skills/office-delegation/SKILL.md"
+        for name in (delegation, "references/templates.md"):
             text = (core / name).read_text(encoding="utf-8")
             self.assertIn("role_action_target", text)
             self.assertNotIn("모델 없는 이름으로 생성하지", text)
             self.assertNotIn("모델 없는 제목으로 생성하지", text)
-        skill = (core / "SKILL.md").read_text(encoding="utf-8")
+        legacy = (core / "SKILL.md").read_text(encoding="utf-8")
+        self.assertIn(delegation + "#담당자-표시-제목", legacy)
+        self.assertIn(delegation, (core / "README.md").read_text(encoding="utf-8"))
+        skill = (core / delegation).read_text(encoding="utf-8")
         self.assertRegex(skill, r"task_name을 포함[^\n]*이름 적용 완료로 보고하지")
 
     def test_workspace_boundary(self):

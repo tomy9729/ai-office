@@ -1,15 +1,29 @@
 # Claude Code와 Antigravity CLI 설치
 
+기존 Codex 프로필의 이전 명령과 훅 확인은 [Codex 어댑터](../hosts/codex/HOST.md#기존-프로필-이전)를 따릅니다.
+
 ## 설치와 갱신
 
-Git checkout에 있는 `SKILL.md`, `roles/`, `references/model-policy.json`이 공통 원본입니다. 두 CLI의 서브에이전트 정의는 설치할 때 같은 역할 TOML에서 생성합니다. Node.js와 해당 CLI가 필요합니다.
+[office-core](../skills/office-core/SKILL.md), [공통·직무별 역할 Markdown](../roles/)과 [모델 정책](../config/model-policy.json)이 공통 원본입니다. 두 CLI의 서브에이전트 정의는 설치 시 같은 공통 및 직무별 Markdown에서 생성합니다. Node.js와 사용할 CLI가 필요합니다.
+
+Claude Code의 기존 구성 경로는 `~/.claude` 또는 `CLAUDE_CONFIG_DIR`, Antigravity CLI의 기존 구성 경로는 `~/.gemini/config`입니다. 현재 쓰고 있는 구성 디렉터리를 확인한 뒤 `--profile`에 명시합니다. 저장소 루트에서 대상에 맞는 명령을 실행합니다.
 
 ```powershell
-node scripts/install-portable-office.cjs claude
-node scripts/install-portable-office.cjs antigravity
+node scripts/install/setup.cjs init --host claude --profile "<Claude 구성 디렉터리>"
+node scripts/install/setup.cjs init --host antigravity --profile "<Antigravity 구성 디렉터리>"
+node scripts/install/setup.cjs doctor --host <claude|antigravity> --profile "<구성 디렉터리>"
+node scripts/install/setup.cjs update --host <claude|antigravity> --profile "<구성 디렉터리>" --user-requested
+node scripts/install/setup.cjs rollback --host <claude|antigravity> --profile "<구성 디렉터리>"
 ```
 
-Claude Code는 `~/.claude` 또는 `CLAUDE_CONFIG_DIR`, Antigravity는 `~/.gemini/config`를 사용합니다. 훅은 이 checkout을 직접 참조하므로 checkout을 이동하거나 역할 원본을 갱신하면 설치 명령을 다시 실행합니다. 새 세션에서 시작 훅이 공통 스킬 경로와 해당 CLI의 위임 규칙을 전달합니다. 개인 Workspace와 시간대는 해당 CLI가 읽는 개인 지침에 설정합니다.
+진입이나 일반 업무에서 자동 갱신하지 않습니다. 사용자가 요청한 갱신에서 checkout 이동이나 역할 원본 변경의 영향을 확인합니다. 새 세션에서 시작 훅의 공통 진입점, 실제 역할 발견 및 해당 CLI의 위임 가드가 적용되는지 확인합니다. 개인 Workspace와 시간대는 해당 CLI가 읽는 개인 지침에 설정합니다. [Claude Code 어댑터](../hosts/claude/HOST.md) · [Antigravity CLI 어댑터](../hosts/antigravity/HOST.md)
+
+이전 portable installer가 설정한 기존 프로필이고 관리 매니페스트가 없다면 사용자 요청에 따라 `init` 대신 아래 명령을 실행합니다. 이전 Office 역할·훅에 변경이나 불일치가 있으면 덮어쓰기 전에 충돌을 반환합니다. 성공 후 해당 프로필에 `doctor`를 실행하고 새 세션에서 확인합니다.
+
+```powershell
+node scripts/install/setup.cjs migrate --host claude --profile "<Claude 구성 디렉터리>" --user-requested
+node scripts/install/setup.cjs migrate --host antigravity --profile "<Antigravity 구성 디렉터리>" --user-requested
+```
 
 ## 역할과 모델 선택
 

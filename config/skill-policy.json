@@ -1,0 +1,51 @@
+{
+  "schemaVersion": 1,
+  "baseline": [
+    "office-core",
+    "office-communication"
+  ],
+  "skills": {
+    "office-core": "skills/office-core/SKILL.md",
+    "office-communication": "skills/office-communication/SKILL.md",
+    "office-planning": "skills/office-planning/SKILL.md",
+    "office-workflow": "skills/office-workflow/SKILL.md",
+    "office-delegation": "skills/office-delegation/SKILL.md",
+    "office-model-selection": "skills/office-model-selection/SKILL.md",
+    "office-review": "skills/office-review/SKILL.md",
+    "office-testing": "skills/office-testing/SKILL.md",
+    "office-recording": "skills/office-recording/SKILL.md",
+    "office-completion": "skills/office-completion/SKILL.md",
+    "office-maintenance": "skills/office-maintenance/SKILL.md"
+  },
+  "triggers": {
+    "plan": [
+      "office-planning"
+    ],
+    "work": [
+      "office-planning",
+      "office-workflow"
+    ],
+    "delegation": [
+      "office-delegation",
+      "office-model-selection"
+    ],
+    "model": [
+      "office-model-selection"
+    ],
+    "review": [
+      "office-review"
+    ],
+    "testing": [
+      "office-testing"
+    ],
+    "recording": [
+      "office-recording"
+    ],
+    "completion": [
+      "office-completion"
+    ],
+    "maintenance": [
+      "office-maintenance"
+    ]
+  }
+}

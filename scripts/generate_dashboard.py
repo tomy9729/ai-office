@@ -26,13 +26,13 @@ TIERS = ("T1", "T2", "T3", "T4", "T5")
 FIXED_MODEL_TIERS = {
     task_type: tier
     for tier, tasks in json.loads(
-        (Path(__file__).resolve().parent.parent / "references" / "model-policy.json")
+        (Path(__file__).resolve().parent.parent / "config" / "model-policy.json")
         .read_text(encoding="utf-8")
     )["taskTypes"].items()
     for task_type in tasks
 }
 T3_PROVIDER_WEIGHTS = json.loads(
-    Path(__file__).with_name("t3-model-policy.json").read_text(encoding="utf-8")
+    (Path(__file__).resolve().parent.parent / "config" / "t3-model-policy.json").read_text(encoding="utf-8")
 )["routing"]["providerWeights"]
 UNKNOWN_MODELS = ("unknown", "unknown model", "model unknown", "모델 미확정", "미확인 모델")
 TELEMETRY_ID = re.compile(r"[a-z][a-z0-9_-]{0,63}")

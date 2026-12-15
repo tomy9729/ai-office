@@ -1,10 +1,10 @@
 # 서브에이전트 모델 선택
 
-[model-policy.json](model-policy.json)은 작업 유형 ID, T1~T5 매핑, 우선순위, 복합 작업과 승급 사유의 원본입니다. [model-inventory.json](model-inventory.json)은 현재 런타임에서 문서화된 모델·reasoning effort 지원 조합과 계층별 평가를 보관합니다. [model-selection.cjs](../scripts/model-selection.cjs)는 두 파일을 읽어 후보를 산출하고 선택값을 검사합니다.
+[model-policy.json](../config/model-policy.json)은 작업 유형 ID, T1~T5 매핑, 우선순위, 복합 작업과 승급 사유의 원본입니다. [model-inventory.json](../config/model-inventory.json)은 공통 선택기의 Codex 기본 모델·effort 지원 조합과 계층별 평가를 보관합니다. [model-selection.cjs](../scripts/model-selection.cjs)는 실제 호스트에 맞는 런타임 프로필을 공통 분류 정책에 적용합니다. Claude Code와 Antigravity CLI의 네이티브 프로필은 [portable-office-models.json](../config/portable-office-models.json)에 있습니다.
 
 ## 배정 절차
 
-1. 개발 변경은 모든 호스트에서 먼저 [전체 업무 티어와 필수 단계](../SKILL.md#최소-절차와-검증-선택)를 정합니다. 실제 위임 단위로 나누고 각 배정의 `taskType`을 정책에 따라 분류합니다. 순수 실행·수집처럼 정해진 절차는 기존 역할·권한 규칙 안에서 결정론적 도구나 스크립트로 처리할 수 있는지 먼저 봅니다.
+1. 개발 변경은 모든 호스트에서 먼저 [전체 업무 티어와 필수 단계](../skills/office-workflow/SKILL.md#최소-절차와-검증-선택)를 정합니다. 실제 위임 단위로 나누고 각 배정의 `taskType`을 정책에 따라 분류합니다. 순수 실행·수집처럼 정해진 절차는 기존 역할·권한 규칙 안에서 결정론적 도구나 스크립트로 처리할 수 있는지 먼저 봅니다.
 2. 여러 유형을 나눠 맡기는 것이 기본입니다. 분리 비용이 더 크거나 문맥을 유지해야 하는 배정은 실제 포함되는 `taskTypes`와 `compositeReason`에 `split_overhead` 또는 `context_continuity`를 적습니다. 각 유형을 판정한 결과 중 가장 높은 계층을 사용하고 구체적인 사유를 기록합니다. 파일 수·소요 시간·역할명·프로젝트 전체 난이도는 분류의 보조 정보입니다.
 3. 사용자 지정 → 명시된 고위험 정책 → 고정 매핑 → 복합 작업 규칙 → 유사 유형 → T3 기본값 순으로 적용합니다. 정책에 이미 있는 유형을 사용하며, 미등록 유형이 실제로 유사한 경우 `similarTaskType`으로 연결합니다. 유사 유형도 없는 T3 기본값과 해당 미등록 유형을 기록합니다.
 4. `candidates` 출력에서 해당 계층의 모델과 프로필에 필요한 effort를 확인합니다. [T3 Code의 새 배정](#t3-code-배정)은 가드가 검증하는 라우팅 v2의 1순위 대상을 사용합니다. 네이티브 배정은 현재 세션에서 요청·실행이 가능한 후보 중 실제 입력·코딩·추론·도구 요구와 예상 비용을 고려해 선택합니다. 조건에 맞는 후보가 없으면 재분류·승급 근거 또는 실행 제한을 확인합니다. 지원 정보가 모자라면 다른 계층으로 조용히 배정하거나 부모 모델로 상속하지 않습니다.
@@ -42,7 +42,7 @@ Windows에서 설치된 T3 Code 0.1.13 데스크톱과 기존 서버를 정상 �
 
 #### 업무 난이도와 개별 배정
 
-모든 호스트의 업무 난이도 XS/S/M/L/XL은 업무 T1/T2/T3/T4/T5에 대응합니다. T3 Code에는 이 XS–XL 값을 `routing.workSize`로 전달하고 결과에서 대응하는 `routing.workTier`를 확인합니다. 업무 티어가 전체 순서를 정하고 LOW/MEDIUM/HIGH는 영향과 위험을 검토할 때 참고합니다. Plan과 Report의 공수용 Size는 S/M/L을 사용합니다. [업무 티어 기준](../SKILL.md#최소-절차와-검증-선택)
+모든 호스트의 업무 난이도 XS/S/M/L/XL은 업무 T1/T2/T3/T4/T5에 대응합니다. T3 Code에는 이 XS–XL 값을 `routing.workSize`로 전달하고 결과에서 대응하는 `routing.workTier`를 확인합니다. 업무 티어가 전체 순서를 정하고 LOW/MEDIUM/HIGH는 영향과 위험을 검토할 때 참고합니다. Plan과 Report의 공수용 Size는 S/M/L을 사용합니다. Report는 업무 크기 XS를 S, XL을 L로 기록합니다. [업무 티어 기준](../skills/office-workflow/SKILL.md#최소-절차와-검증-선택)
 
 개별 배정의 계층은 실제 `taskType`과 기존 예외 정책으로 결정합니다. 업무 T5의 정해진 테스트 실행은 `run_tests`(배정 T1)이고, 업무 T1의 배정에서도 등록된 고위험 작업 유형이 확인되면 해당 유형의 계층을 적용합니다. 계획 작성·계획 리뷰·요구사항 공백 검토도 각 배정의 실제 범위로 유형을 고릅니다. 예를 들어 `simple_execution_plan`은 배정 T2, `implementation_plan`과 `requirements_gap_review`는 배정 T3, `complex_requirements_analysis`와 `detailed_feature_design`은 배정 T4, `wide_change_strategy`와 `complex_requirement_conflict_resolution`은 배정 T5입니다.
 
@@ -72,7 +72,7 @@ node scripts/t3-model-selection.cjs request.json capabilities.json
 AI Office delegation: {"request":{"taskType":"run_tests","routing":{"policyVersion":2,"role":"TestExecutor","assignmentId":"a87c0cc1-656e-4db3-93ce-f4fffe1f8600","workSize":"M"}}}
 ```
 
-- 다음 줄부터 [작업 운영](../SKILL.md#작업-운영)의 원본 역할 지침과 배정 범위·완료 조건을 보냅니다. 작업에 필요한 파일·revision·검증 근거는 최소 범위로 전달하며 자격 증명이나 접근이 제한된 자료는 헤더와 본문에서 제외합니다. 교차 제공자 재시도에는 새 인스턴스의 허용 범위에서 사용할 수 있는 근거만 다시 전달합니다.
+- 다음 줄부터 [작업 운영](../skills/office-delegation/SKILL.md#작업-운영)의 원본 역할 지침과 배정 범위·완료 조건을 보냅니다. 작업에 필요한 파일·revision·검증 근거는 최소 범위로 전달하며 자격 증명이나 접근이 제한된 자료는 헤더와 본문에서 제외합니다. 교차 제공자 재시도에는 새 인스턴스의 허용 범위에서 사용할 수 있는 근거만 다시 전달합니다.
 - 사용자가 제공자를 지정했거나 필요한 도구가 특정 제공자에서만 동작하면 후보 조회의 `request.providerInstanceId`와 헤더의 최상위 `providerRestriction`을 함께 사용합니다. `providerRestriction`에는 `kind`(`user_requested` 또는 `provider_required_tool`)와 `evidence`를 넣고, `provider_required_tool`이면 `tool`을 추가합니다.
 - 사용자 지정은 `request.userOverride`에 지정값과 `evidence`를 넣습니다. `compositeReason`을 쓰면 `request.compositeEvidence`를, 복합 근거 없이 미등록 유형을 쓰면 `request.unregisteredTaskEvidence`를 넣습니다. 이전 계층이 이전 작업 유형의 고정 계층과 다르면 `request.promotion.previousTierEvidence`를 넣습니다.
 - Reviewer 배정과 코드 리뷰에는 업무 크기와 관계없이 `request.avoidModels`로 확인한 구현 모델 ID를, `request.routing.implementationProviderInstanceIds`로 확인한 구현 인스턴스 ID를 전달합니다. 사람이 작성했거나 각 값을 확인할 수 없으면 해당 목록에 `[]`를 넣습니다. XS부터 L까지는 인스턴스 목록이 생략된 기존 요청도 처리합니다. XL 리뷰와 QA 전용 XL 검증에는 구현 인스턴스 목록을 전달합니다.
@@ -81,7 +81,7 @@ AI Office delegation: {"request":{"taskType":"run_tests","routing":{"policyVersi
 
 #### 적격 후보와 순위
 
-[T3 Code 모델 정책](../scripts/t3-model-policy.json)은 제공자별 모델·계층·추론 옵션과 순위 기준을 관리합니다. 선택기는 필요한 계층, 사용자 지정, 허용 인스턴스 및 런타임의 실행 모드·정확한 모델·옵션을 충족하는 후보를 먼저 고릅니다. Reviewer 배정과 코드 리뷰 작업은 XS부터 XL까지 확인된 구현 회사의 모든 모델과 인스턴스를 제외합니다. 회사는 모델 정책 또는 현재 런타임의 모델·인스턴스 ID로 확인합니다. 같은 회사로 제한하는 지정값이나 재시도에도 `implementing_provider_family` 제외를 적용합니다. `routing.reviewCoverage`는 다른 회사의 후보가 있으면 `independent_family`, 구현 회사는 확인했으나 적격 후보가 없으면 `no_eligible_target`을 표시합니다. 구현 모델과 인스턴스 목록이 모두 비어 있으면 `implementation_family_unknown`을 표시하고 나머지 적격 조건으로 후보를 고릅니다. 전달된 ID가 하나 이상인데 어느 회사도 확인할 수 없으면 같은 상태를 표시하고 배정을 차단합니다. 일부 ID에서만 회사가 확인되면 확인된 회사를 제외합니다. 코드 리뷰가 아닌 QA 전용 XL 검증은 기존 방식대로 확인된 구현 모델·인스턴스를 제외하고 다른 회사를 우선합니다. 같은 회사 후보만 남으면 `same_family_only`를 표시합니다. 독립성에 제한이 있으면 배정 근거와 함께 기록합니다.
+[T3 Code 모델 정책](../config/t3-model-policy.json)은 제공자별 모델·계층·추론 옵션과 순위 기준의 정본입니다. 작업 유형과 기본 계층 분류는 [공통 모델 정책](../config/model-policy.json)을 사용합니다. 선택기는 필요한 계층, 사용자 지정, 허용 인스턴스 및 런타임의 실행 모드·정확한 모델·옵션을 충족하는 후보를 먼저 고릅니다. Reviewer 배정과 코드 리뷰 작업은 XS부터 XL까지 확인된 구현 회사의 모든 모델과 인스턴스를 제외합니다. 회사는 모델 정책 또는 현재 런타임의 모델·인스턴스 ID로 확인합니다. 같은 회사로 제한하는 지정값이나 재시도에도 `implementing_provider_family` 제외를 적용합니다. `routing.reviewCoverage`는 다른 회사의 후보가 있으면 `independent_family`, 구현 회사는 확인했으나 적격 후보가 없으면 `no_eligible_target`을 표시합니다. 구현 모델과 인스턴스 목록이 모두 비어 있으면 `implementation_family_unknown`을 표시하고 나머지 적격 조건으로 후보를 고릅니다. 전달된 ID가 하나 이상인데 어느 회사도 확인할 수 없으면 같은 상태를 표시하고 배정을 차단합니다. 일부 ID에서만 회사가 확인되면 확인된 회사를 제외합니다. 코드 리뷰가 아닌 QA 전용 XL 검증은 기존 방식대로 확인된 구현 모델·인스턴스를 제외하고 다른 회사를 우선합니다. 같은 회사 후보만 남으면 `same_family_only`를 표시합니다. 독립성에 제한이 있으면 배정 근거와 함께 기록합니다.
 
 업무 T5의 교차 리뷰에서는 두 명 이상을 독립 배정하고 각 요청에 같은 구현 모델·인스턴스 근거를 전달합니다. 각각의 새 배정에 할당 ID를 발급하고 선택기가 검증한 현재 1순위 `target`을 사용합니다. 두 리뷰의 범위는 서로 보완하도록 나눕니다. 적격 경로가 허용하는 경우 모델·제공자 다양성을 우선 고려하며, 각 배정의 구현 회사 제외 정책을 충족하면 같은 적격 제공자의 별도 독립 Reviewer를 사용할 수 있습니다.
 

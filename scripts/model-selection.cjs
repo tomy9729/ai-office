@@ -1,6 +1,6 @@
 const fs = require('node:fs');
 const path = require('node:path');
-const policy = require('../references/model-policy.json');
+const policy = require('../config/model-policy.json');
 
 const tierOrder = Object.keys(policy.tiers);
 const fixedTiers = new Map(Object.entries(policy.taskTypes).flatMap(
@@ -18,7 +18,7 @@ function readJson(filename) {
   return JSON.parse(fs.readFileSync(filename, 'utf8').replace(/^\uFEFF/, ''));
 }
 
-function loadInventory(inventoryPath = path.join(__dirname, '../references/model-inventory.json')) {
+function loadInventory(inventoryPath = path.join(__dirname, '../config/model-inventory.json')) {
   return readJson(inventoryPath);
 }
 
@@ -205,7 +205,7 @@ function validateSelection(request, pair, inventory) {
 function validateAntigravitySelection(request, model) {
   requireValue(request?.userOverride?.reasoning_effort == null && request?.reasoning_effort == null,
     'Antigravity custom agents do not expose a per-agent effort override');
-  const {antigravity} = require('./portable-office-models.json');
+  const {antigravity} = require('../config/portable-office-models.json');
   const result = resolveSelection(request, antigravity);
   const eligible = [...new Set(result.candidates.map(candidate => candidate.model))];
   requireValue(eligible.includes(model), 'Antigravity role model is ineligible' +
@@ -219,7 +219,7 @@ if (require.main === module) {
     const [command, selectionPath, thirdArg, ...extra] = process.argv.slice(2);
     const runtimeOption = command === 'task-name' ? extra[0] : thirdArg;
     const runtime = runtimeOption?.startsWith('--runtime=') ? runtimeOption.slice('--runtime='.length) : null;
-    const inventories = runtime !== null ? require('./portable-office-models.json') : {};
+    const inventories = runtime !== null ? require('../config/portable-office-models.json') : {};
     requireValue(runtime === null || Object.hasOwn(inventories, runtime), 'Runtime must be claude or antigravity');
     if (command === 'task-name') {
       requireValue(selectionPath && thirdArg && extra.length === (runtime ? 1 : 0),
@@ -246,4 +246,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = {loadInventory, classifySelection, resolveProfiles, resolveSelection, validateSelection, validateAntigravitySelection};
+module.exports = {loadInventory, assessedProfiles, classifySelection, resolveProfiles, resolveSelection, validateSelection, validateAntigravitySelection};

@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "workspace": null,
+  "workspaceKeys": [
+    "ai_office_workspace",
+    "report_repository"
+  ],
+  "timezoneKey": "report_timezone",
+  "timezoneFallback": "UTC",
+  "ponytailMode": "full",
+  "updateTrigger": "user_request",
+  "nativeModelMaxAttempts": 3
+}
