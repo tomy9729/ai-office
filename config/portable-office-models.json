@@ -5,7 +5,7 @@
       "source": "https://code.claude.com/docs/en/sub-agents#choose-an-effort-level and https://code.claude.com/docs/en/model-config#adjust-effort-level",
       "supported": {
         "sonnet": ["low", "medium", "high"],
-        "opus": ["high", "max"]
+        "opus": ["low", "medium", "high", "max"]
       }
     },
     "assessment": {
@@ -13,9 +13,9 @@
       "profiles": [
         {"tier": "T1", "model": "sonnet", "reasoning_effort": "low", "rationale": "Prescribed operations and collection with shallow reasoning."},
         {"tier": "T2", "model": "sonnet", "reasoning_effort": "medium", "rationale": "Clearly bounded edits and investigations."},
-        {"tier": "T3", "model": "sonnet", "reasoning_effort": "high", "rationale": "General implementation and verification."},
-        {"tier": "T4", "model": "opus", "reasoning_effort": "high", "rationale": "Complex implementation and cross-file reasoning."},
-        {"tier": "T5", "model": "opus", "reasoning_effort": "max", "rationale": "Architecture and high-difficulty reasoning."}
+        {"tier": "T3", "model": "opus", "reasoning_effort": "low", "rationale": "General implementation and verification."},
+        {"tier": "T4", "model": "opus", "reasoning_effort": "medium", "rationale": "Complex implementation and cross-file reasoning."},
+        {"tier": "T5", "model": "opus", "reasoning_effort": "high", "rationale": "Architecture and high-difficulty reasoning."}
       ]
     }
   },

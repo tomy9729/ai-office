@@ -131,8 +131,8 @@ test('a model-only override keeps every executable profile at the lowest qualify
   assert.deepEqual(resolve(request('system_architecture_design', 'gpt-6.2-sol')).candidates, []);
 
   const opus = resolveSelection(request('git_status', 'opus'), claude);
-  assert.equal(opus.selectedTier, 'T4');
-  assert.deepEqual(opus.candidates.map(item => item.reasoning_effort), ['high']);
+  assert.equal(opus.selectedTier, 'T3');
+  assert.deepEqual(opus.candidates.map(item => item.reasoning_effort), ['low']);
   for (const [taskType, tier] of [['fix_import', 'T3'], ['system_architecture_design', 'T5']]) {
     const selection = request(taskType, 'pro');
     assert.deepEqual(resolveSelection(selection, antigravity).candidates.map(item => item.tier), [tier]);
@@ -143,12 +143,12 @@ test('a model-only override keeps every executable profile at the lowest qualify
 
 test('native exclusions explain missing policy, insufficient tier and missing runtime effort', () => {
   const runtime = structuredClone(claude);
-  runtime.runtime.supported.opus = ['max'];
+  runtime.runtime.supported.opus = ['high'];
   for (const [taskType, model, effort, reason] of [
     ['deep_important_code_review', 'unknown', undefined, 'not_in_policy'],
-    ['git_status', 'opus', 'low', 'not_in_policy'],
+    ['git_status', 'opus', 'max', 'not_in_policy'],
     ['system_architecture_design', 'sonnet', undefined, 'tier_too_low'],
-    ['git_status', 'opus', 'high', 'runtime_unsupported'],
+    ['git_status', 'opus', 'medium', 'runtime_unsupported'],
   ]) {
     const userOverride = {model, reasoning_effort: effort, evidence: 'User requested this profile'};
     const result = resolveSelection({taskType, userOverride}, runtime);
@@ -156,7 +156,7 @@ test('native exclusions explain missing policy, insufficient tier and missing ru
     assert.ok(result.exclusions.some(item => item.reason === reason), reason);
     const expected = resolveSelection({taskType}, runtime).candidates.map(({tier, model, reasoning_effort}) =>
       ({tier, model, reasoning_effort}));
-    if (model === 'opus') expected.push({tier: 'T5', ...pair('opus', 'max')});
+    if (model === 'opus') expected.push({tier: 'T5', ...pair('opus', 'high')});
     assert.deepEqual(result.alternatives, expected);
   }
 });
@@ -226,14 +226,14 @@ test('a retry promotion needs objective evidence and a permitted reason', () => 
 
 test('a model-only override uses the promotion as a minimum even when its exact tier is unavailable', () => {
   const runtime = structuredClone(claude);
-  runtime.runtime.supported.opus = ['max'];
+  runtime.runtime.supported.opus = ['high'];
   const taskType = 'general_bug_fix';
   const promotion = {previousTaskType: taskType, previousTier: 'T3', tier: 'T4', reason: 'result_error',
     evidence: 'Previous result mishandled empty input', reusedResult: false};
   const request = {taskType, promotion, userOverride: {model: 'opus', evidence: 'User named Opus'}};
   const result = resolveSelection(request, runtime);
   assert.equal(result.selectedTier, 'T5');
-  assert.deepEqual(result.candidates.map(item => item.reasoning_effort), ['max']);
+  assert.deepEqual(result.candidates.map(item => item.reasoning_effort), ['high']);
   const lower = {...request, userOverride: {model: 'sonnet', evidence: 'User named Sonnet'}};
   assert.deepEqual(resolveSelection(lower, runtime).candidates, []);
   assert.throws(() => validateSelection(lower, pair('sonnet', 'high'), runtime), /No supported assessed profile/);
