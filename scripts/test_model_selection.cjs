@@ -278,7 +278,18 @@ const request = (workTier, fields = {}) => ({
 const row = (actor, version = 'diff-2', fields = {}) => ({actor, version, status: 'pass', proof: 'observed', ...fields});
 const ids = result => result.gates.map(gate => gate.id);
 const pr = row('main', 'diff-2', {prId: '123', sourceBranch: 'topic', targetBranch: 'main'});
-const baseEvidence = {implementation: [row('implementer')], integration: [row('main')], pr: [pr]};
+const baseEvidence = {
+  investigation: [row('explorer', 'plan-2')],
+  requirements: [row('questioner', 'plan-2')],
+  plan: [row('planner', 'plan-2')],
+  implementation: [row('implementer')],
+  review: [row('reviewer')],
+  test_plan: [row('test-planner')],
+  test: [row('executor')],
+  qa: [row('qa')],
+  integration: [row('main')],
+  pr: [pr],
+};
 
 function evidenceEvents(input, evidence) {
   const events = {};
@@ -297,79 +308,87 @@ function finish(input, evidence, recording) {
 }
 
 
-test('work tier minima preserve T1–T5 stage order and XL requires two independent reviewers', () => {
-  const tiers = [
-    ['XS', ['implementation','integration','pr']],
-    ['S', ['implementation','review','integration','pr']],
-    ['M', ['plan','implementation','review','test_plan','test','integration','pr']],
-    ['L', ['plan','plan_review','implementation','review','test_plan','test','final_review','integration','pr']],
-    ['XL', ['plan','plan_review','implementation','cross_review','test_plan','test','final_cross_review','integration','pr']],
-  ];
-  for (const [i, [workSize, expected]] of tiers.entries()) {
+test('every development size has the same workflow and formal plan', () => {
+  const expected = ['investigation','requirements','plan','implementation','review','test_plan','test','qa','integration','pr'];
+  for (const workSize of ['XS','S','M','L','XL', undefined]) {
     const result = office.plan({workSize, methodKnown: true, acceptanceKnown: true});
-    assert.equal(result.workTier, 'T' + (i + 1));
     assert.deepEqual(ids(result), expected);
-    if (workSize === 'XL') assert.ok(result.gates.filter(gate => gate.id.includes('cross_review'))
-      .every(gate => gate.minimum === 2 && gate.independentOf === 'implementation'));
+    assert.equal(result.plannerGate, 'READY_REQUIRED');
   }
 });
 
-test('plan-only has no execution, PR, core writes or new ticket', () => {
+test('plan-only investigates and plans without execution, writes or a new ticket', () => {
   const result = office.plan(request('T5', {mode: 'plan', coreChange: true}));
-  assert.deepEqual(ids(result), ['plan', 'plan_review']);
+  assert.deepEqual(ids(result), ['investigation', 'requirements', 'plan']);
   assert.equal(result.ticketRequired, false);
   assert.equal(result.executionAllowed, false);
+  assert.throws(() => office.stage({id: 'implementation', request: result.request}), /not active/);
 });
 
-test('Planner Gate requests early user resolution and requires a planner for unclear T1', () => {
+test('Planner Gate requests early user resolution and blocks planning with a pending decision', () => {
   const blocked = request('T1', {unresolvedDecisions: ['retention']});
   assert.equal(office.plan(blocked).plannerGate, 'NEED_INFO');
   assert.equal(finish(blocked, baseEvidence).work_status, 'BLOCKED');
-  assert.equal(ids(office.plan(request('T1', {methodKnown: false})))[0], 'plan');
+  const evidence = evidenceEvents(blocked, baseEvidence);
+  const requirements = {role: 'Questioner', tier: 'T3', model: 'candidate',
+    receipt: {stage: 'requirements', role: 'Questioner', model: 'candidate', agentId: 'questioner'}};
+  assert.equal(office.stage({id: 'requirements', request: blocked, evidence, assignments: [requirements]}).status, 'READY');
+  const result = office.stage({id: 'plan', request: blocked, evidence, assignments: [{
+    role: 'Planner', tier: 'T3', model: 'candidate',
+    receipt: {stage: 'plan', role: 'Planner', model: 'candidate', agentId: 'planner'},
+  }]});
+  assert.equal(result.status, 'BLOCKED');
+  assert.ok(result.pending.includes('planner_gate'));
 });
 
-test('project mandatory checks add a TestPlanner and TestExecutor for T1', () => {
+test('project mandatory checks precede QA and need current evidence', () => {
   const input = request('T1', {requiredChecks: ['lint']});
-  assert.deepEqual(ids(office.plan(input)), ['implementation', 'test_plan', 'test','project_checks','integration','pr']);
-  const evidence = {...baseEvidence, test_plan: [row('test-planner')], test: [row('executor')],
-    project_checks: [row('executor', 'diff-2', {check: 'lint'})]};
+  const order = ids(office.plan(input));
+  assert.ok(order.indexOf('project_checks') > order.indexOf('test'));
+  assert.ok(order.indexOf('project_checks') < order.indexOf('qa'));
+  const evidence = {...baseEvidence, project_checks: [row('executor', 'diff-2', {check: 'lint'})]};
   assert.equal(finish(input, evidence).status, 'COMPLETED');
   evidence.project_checks[0].version = 'diff-1';
-  assert.equal(finish(input, evidence).status, 'PARTIAL');
+  assert.ok(finish(input, evidence).unfinished.some(gate => gate.step === 'qa'));
 });
 
-test('stale plans, test evidence and self-review cannot satisfy current T4 completion', () => {
-  const input = request('T4');
-  const evidence = {...baseEvidence, plan: [row('planner', 'plan-2')], plan_review: [row('planner', 'plan-2')],
-    review: [row('reviewer')], test_plan: [row('test-planner')], test: [row('executor', 'diff-1')],
-    final_review: [row('reviewer')]};
-  const result = finish(input, evidence);
-  assert.ok(result.unfinished.some(gate => gate.step === 'plan_review'));
-  assert.ok(result.unfinished.some(gate => gate.step === 'test'));
-  evidence.plan_review = [row('planner-2', 'plan-2')];
-  evidence.test = [row('executor')];
-  assert.equal(finish(input, evidence).status, 'COMPLETED');
+test('completion rejects stale evidence and the same actor at two stages', () => {
+  const input = request('T1');
+  for (const [id, invalid] of [
+    ['requirements', row('explorer', 'plan-2')],
+    ['review', row('implementer')],
+    ['test_plan', row('test-planner', 'diff-1')],
+    ['test', row('test-planner')],
+    ['qa', row('executor')],
+  ]) {
+    const result = finish(input, {...baseEvidence, [id]: [invalid]});
+    assert.ok(result.unfinished.some(gate => gate.step === id));
+  }
+  assert.equal(finish(input, baseEvidence).status, 'COMPLETED');
 });
 
-test('revision-matched XL cross review excludes the implementer and duplicates at both review stages', () => {
+test('stage requires accepted predecessors and a matching distinct role receipt', () => {
   const input = request('T5');
-  const review = [row('reviewer'), row('reviewer'), row('implementer')];
-  const evidence = {...baseEvidence, plan: [row('planner', 'plan-2')], plan_review: [row('planner-2', 'plan-2')],
-    cross_review: review, test_plan: [row('test-planner')], test: [row('executor')], final_cross_review: review};
-  const unfinished = finish(input, evidence).unfinished.map(gate => gate.step);
-  assert.ok(unfinished.includes('cross_review'));
-  assert.ok(unfinished.includes('final_cross_review'));
-  evidence.cross_review = [row('reviewer'), row('reviewer-2')];
-  evidence.final_cross_review = [row('reviewer'), row('reviewer-2')];
+  const evidence = evidenceEvents(input, baseEvidence);
+  const assignment = {role: 'Reviewer', tier: 'T3', model: 'candidate',
+    receipt: {stage: 'review', role: 'Reviewer', model: 'candidate', agentId: 'reviewer'}};
+  const enter = (assignments, actual = evidence) => office.stage({id: 'review', request: input, evidence: actual, assignments});
+  assert.equal(enter([assignment]).status, 'READY');
+  assert.deepEqual(enter([assignment], {}).pending, ['implementation']);
+  assert.deepEqual(enter([{...assignment, receipt: {...assignment.receipt, agentId: 'explorer'}}]).pending, ['Reviewer']);
+  assert.deepEqual(enter([{...assignment, receipt: {...assignment.receipt, model: 'wrong'}}]).pending, ['Reviewer']);
+  assert.throws(() => enter([{...assignment, role: 'Implementer'}]), /stage role/);
+  const stale = {...evidence, qa: [{...evidence.qa[0], actor: 'reviewer', version: 'diff-1'}]};
+  assert.equal(enter([assignment], stale).status, 'READY');
+});
 
-  const current = evidenceEvents(input, evidence);
-  const replayed = {...current, final_cross_review: current.cross_review};
-  assert.ok(office.complete({request: input, evidence: replayed}).unfinished
-    .some(gate => gate.step === 'final_cross_review'));
-  const tooEarly = {...current, final_cross_review: current.final_cross_review.map(event => ({...event, after: []}))};
-  assert.ok(office.complete({request: input, evidence: tooEarly}).unfinished
-    .some(gate => gate.step === 'final_cross_review'));
-  assert.equal(finish(input, evidence).status, 'COMPLETED');
+test('completion rejects missing joins and does not accept replayed event IDs', () => {
+  const input = request('T5');
+  const current = evidenceEvents(input, baseEvidence);
+  const replayed = {...current, review: [{...current.review[0], eventId: current.implementation[0].eventId}]};
+  assert.ok(office.complete({request: input, evidence: replayed}).unfinished.some(gate => gate.step === 'review'));
+  const tooEarly = {...current, review: [{...current.review[0], after: []}]};
+  assert.ok(office.complete({request: input, evidence: tooEarly}).unfinished.some(gate => gate.step === 'review'));
 });
 
 test('rework caps and repeated blockers prevent execution', () => {
@@ -503,10 +522,10 @@ test('completion preserves pre-version blockers and rejects pass evidence for an
     const evidence = {[gate]: [blocked, allegedPass]};
     const result = office.complete({request: input, evidence});
     assert.equal(result.work_status, 'BLOCKED');
-    assert.deepEqual(result.unfinished[0], {step: gate, reason: 'blocked'});
+    assert.ok(result.unfinished.some(failure => failure.step === gate && failure.reason === 'blocked'));
     const unsupported = office.complete({request: input, evidence: {[gate]: [allegedPass]}});
     assert.equal(unsupported.work_status, 'PARTIAL');
-    assert.deepEqual(unsupported.unfinished[0], {step: gate, reason: 'missing_or_stale_evidence'});
+    assert.ok(unsupported.unfinished.some(failure => failure.step === gate && failure.reason === 'missing_or_stale_evidence'));
   }
 
   const input = request('T1');

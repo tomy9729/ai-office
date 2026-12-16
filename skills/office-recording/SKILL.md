@@ -16,7 +16,7 @@ description: 기록할 업무의 티켓을 발급하거나 외부 Workspace의 R
 ## 저장과 재개
 
 1. 프로젝트 설정을 사용자 설정보다 우선합니다. 같은 범위에 두 설정 키가 있으면 `ai_office_workspace`를 쓰고 이전 `report_repository`도 읽습니다. 지정 경로는 Workspace 루트 그대로 사용합니다. 미설정이면 대화 보고로 처리합니다. `report_timezone`이 없으면 제공된 현지 시간, 그마저 없으면 UTC를 표시합니다.
-2. YAML metadata와 본문을 `Reports/YYYY/MM/Ticket-ID-작업명.md`에 저장하고 예약된 Report는 갱신합니다. `INDEX.md`에 날짜·Ticket·제목·전체 상태·업무 상태·Size·MD·Report 링크를 기록합니다. MD는 `final_md` → 기존 `md` → `estimated_md` 순입니다. 중요한 결정만 `Decisions/DECISIONS.md`에 날짜·Ticket·이유·Report 링크로 남깁니다.
+2. 개발 업무에서는 채팅 최종 보고와 동일한 [단계별 수행 표](../../references/templates.md#채팅-최종-보고와-workspace-report-공통-표)를 본문에 포함합니다. YAML metadata와 본문을 `Reports/YYYY/MM/Ticket-ID-작업명.md`에 저장하고 예약된 Report는 갱신합니다. `INDEX.md`에 날짜·Ticket·제목·전체 상태·업무 상태·Size·MD·Report 링크를 기록합니다. MD는 `final_md` → 기존 `md` → `estimated_md` 순입니다. 중요한 결정만 `Decisions/DECISIONS.md`에 날짜·Ticket·이유·Report 링크로 남깁니다.
 3. Report → INDEX·필요 결정 → metadata 집계 → `Dashboard/Current` → 해당 일·주·월 Archive를 갱신합니다. [생성·기간 규칙](../../references/workspace.md#metadata와-생성)을 따릅니다. Markdown Report가 원본이며 HTML·data.json은 파생 결과물입니다.
 4. 실제 배정 시도·역할·요청/독립 관측 모델과 제공자·검증 증거를 연결합니다. 관측한 소요·사용량은 단위와 출처를 함께 보존하고, 미확인 값은 기존 null·생략 규칙을 적용합니다. 사용자 데이터·비밀은 근거에 복사하지 않습니다. [모델 배정 기록](../../references/workspace.md#모델-배정-기록)
 5. 기록 실패는 확인된 단계·원인·남은 조치를 남기고 동일 티켓으로 실패 단계부터 재개합니다. 업무 증거가 그대로 유효하면 구현·리뷰·검증을 재실행할 필요가 없습니다. [기록 복구](../../references/workspace.md#업무와-기록-완료), [완료 판정](../office-completion/SKILL.md)

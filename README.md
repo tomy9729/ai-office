@@ -12,14 +12,14 @@ Main은 [office-core](skills/office-core/SKILL.md)에서 시작하고 [스킬 �
 |---|---|
 | 사용자 질의, 진행·결과 보고 | [communication](skills/office-communication/SKILL.md), [템플릿](references/templates.md) |
 | 대화형 기획, Planner Gate, Plan Mode | [planning](skills/office-planning/SKILL.md), [Planner 운영](references/planner.md) |
-| 업무 티어·필수 순서·재작업 | [workflow](skills/office-workflow/SKILL.md), [팀 예시](references/teams.md) |
+| 공통 개발 순서·재작업 | [workflow](skills/office-workflow/SKILL.md), [팀 예시](references/teams.md) |
 | 역할·위임·모델 | [delegation](skills/office-delegation/SKILL.md), [model-selection](skills/office-model-selection/SKILL.md) |
-| 독립·교차·최종 리뷰 | [review](skills/office-review/SKILL.md) |
+| 독립 변경 리뷰 | [review](skills/office-review/SKILL.md) |
 | 테스트 설계·실행·QA | [testing](skills/office-testing/SKILL.md) |
 | 티켓·Report·Dashboard·상태 | [recording](skills/office-recording/SKILL.md), [completion](skills/office-completion/SKILL.md) |
 | 설치·갱신·Core 변경 | [maintenance](skills/office-maintenance/SKILL.md) |
 
-Role/Concept은 직무, Team은 원팀입니다. 열 직무는 [공통 및 역할별 지침](roles/)을 사용합니다. Workspace의 저장 및 Dashboard 집계 설정은 [Workspace 규격](references/workspace.md)을 따릅니다. 전체 업무 난이도는 XS–XL이며 업무 티어 T1–T5에 대응합니다. Report의 Size는 S/M/L로 유지하며 XS는 S, XL은 L로 기록합니다. 개별 위임의 작업 계층과 완료 상태는 각각 해당 정책에서 정합니다.
+Role/Concept은 직무, Team은 원팀입니다. 열 직무는 [공통 및 역할별 지침](roles/)을 사용합니다. Workspace의 저장 및 Dashboard 집계 설정은 [Workspace 규격](references/workspace.md)을 따릅니다. XS–XL은 규모 정보입니다. 개별 배정 T1–T5는 실제 작업의 모델과 effort 선택에 사용합니다. Report의 Size는 S/M/L로 유지하며 XS는 S, XL은 L로 기록합니다. 개별 위임의 작업 계층과 완료 상태는 각각 해당 정책에서 정합니다.
 
 운영 스킬에서 정책 조회가 필요한 시점에 저장소 루트에서 다음 형식으로 호출합니다. `input.json`은 해당 조회의 JSON object이며 `-`를 지정하면 표준 입력에서 받습니다. 성공 시 JSON 결과를 반환하며, 입력 또는 정책 오류는 종료 코드 1과 표준 오류의 `error`를 확인합니다.
 
@@ -71,7 +71,7 @@ Codex hook의 설치·신뢰 및 다음 세션 확인은 [Codex 어댑터](hosts
 
 플러그인 첫 패키지 1.0.0은 단일 운영 문서를 11개 스킬로 나누고, 역할·정책·호스트 설정의 원본과 호환 진입을 제공합니다. 기존 Workspace와 모델 정책의 이력은 아래 설치형 AI Office 버전 기록을 참조하세요.
 
-플러그인 전환 직전의 미출시 변경은 업무 T1–T5에 따른 개발 절차, T3 Code 라우팅 v2, 승인된 제공자와 리뷰 독립성 필터, 확인된 실패에 대한 제한된 재시도, Report의 배정 관측값을 추가합니다. 기존 T3 요청과 이전 Report는 계속 읽습니다.
+플러그인 전환 직전의 미출시 변경은 단일 개발 절차와 배정별 모델 티어, T3 Code 라우팅 v2, 승인된 제공자와 리뷰 독립성 필터, 확인된 실패에 대한 제한된 재시도, Report의 배정 관측값을 추가합니다. 기존 T3 요청과 이전 Report는 계속 읽습니다.
 
 1.0.1은 Codex V2에서 암호화되는 배정 메시지 대신 생성 인자의 평문 작업 이름에서 계층 정책을 확인합니다.
 

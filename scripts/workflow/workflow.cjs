@@ -66,8 +66,8 @@ function plan(request) {
     assert(workTier === undefined || workTier === workflow.workSize[workSize], 'workSize and workTier conflict');
     workTier = workflow.workSize[workSize];
   }
-  if (development || workTier !== undefined) {
-    assert(Object.hasOwn(workflow.tiers, workTier), 'Specify workTier T1–T5 or workSize XS–XL');
+  if (workTier !== undefined) {
+    assert(Object.values(workflow.workSize).includes(workTier), 'Unknown legacy workTier');
   }
   distinctStrings(unresolvedDecisions, 'unresolvedDecisions');
   distinctStrings(requiredChecks, 'requiredChecks');
@@ -76,7 +76,7 @@ function plan(request) {
   assert(planVersion === undefined || nonEmpty(planVersion), 'planVersion must be a non-empty string');
 
   assert(!coreChange || development, 'A Core change must be classified as development');
-  const gates = development ? [...workflow.tiers[workTier]] :
+  const gates = development ? [...workflow.development] :
     (request.recordable || testingRequired || requiredChecks.length ? ['integration'] : []);
   const formalPlan = mode === 'plan' || gates.includes('plan') || (development && !(methodKnown && acceptanceKnown));
   if (formalPlan && !gates.includes('plan')) gates.unshift('plan');
@@ -104,7 +104,7 @@ function plan(request) {
     (rework.stage === 'implementation' && implementationRounds >= implementationLimit));
   const waiting = unresolvedDecisions.length > 0;
   const plannerGate = waiting ? 'NEED_INFO' : formalPlan ? 'READY_REQUIRED' : 'PLANNER_PASS';
-  const activeGates = mode === 'plan' ? gates.filter(id => id === 'plan' || id === 'plan_review') : gates;
+  const activeGates = mode === 'plan' ? [...workflow.planOnly] : gates;
   return {
     request,
     mode,
@@ -120,13 +120,14 @@ function plan(request) {
   };
 }
 
-function complete({request, plan: priorPlan, evidence = {}, recording = {}} = {}) {
+function evaluateCompletion({request, plan: priorPlan, evidence = {}, recording = {}} = {}) {
   assert((request !== undefined) !== (priorPlan !== undefined), 'Provide exactly one plan or request');
   assert(object(evidence) && object(recording), 'evidence and recording must be objects');
   const result = plan(request ?? priorPlan.request);
   const planRequest = result.request;
   const unfinished = [];
   const accepted = new Map();
+  const developmentActors = new Set();
   const evidenceRows = id => {
     const rows = evidence[id] ?? [];
     assert(Array.isArray(rows), 'Evidence for ' + id + ' must be an array');
@@ -138,7 +139,10 @@ function complete({request, plan: priorPlan, evidence = {}, recording = {}} = {}
     for (const gate of gates) {
       const expectedVersion = gate.version === 'plan' ? planRequest.planVersion :
         gate.version === 'work' ? planRequest.workVersion : undefined;
-      const dependentActors = new Set((accepted.get(gate.independentOf) ?? []).map(row => row.actor));
+      const separateRole = planRequest.development !== false &&
+        workflow.development.includes(gate.id) && gate.role !== 'Main';
+      const dependentActors = separateRole ? developmentActors :
+        new Set((accepted.get(gate.independentOf) ?? []).map(row => row.actor));
       const prerequisites = (gate.prerequisites ?? []).filter(id => active.has(id));
       const predecessorsPassed = prerequisites.every(id => accepted.has(id));
       const precedingEvents = prerequisites.flatMap(id => (accepted.get(id) ?? []).map(row => row.eventId));
@@ -174,7 +178,10 @@ function complete({request, plan: priorPlan, evidence = {}, recording = {}} = {}
       const dependencyPassed = gate.independentOf === undefined || accepted.has(gate.independentOf);
       const passed = dependencyPassed && predecessorsPassed && holds.size === 0 && (gate.checks
         ? gate.checks.every(check => successes.has(check)) : successes.size >= gate.minimum);
-      if (passed) accepted.set(gate.id, [...successes.values()]);
+      if (passed) {
+        accepted.set(gate.id, [...successes.values()]);
+        if (separateRole) for (const actor of successes.keys()) developmentActors.add(actor);
+      }
       else unfinished.push({step: gate.id, reason: [...holds.values()].some(row => row.status === 'blocked') ? 'blocked' :
         holds.size ? 'failed' : 'missing_or_stale_evidence'});
     }
@@ -198,7 +205,44 @@ function complete({request, plan: priorPlan, evidence = {}, recording = {}} = {}
       recordingPending.length ? 'PARTIAL' : 'COMPLETED';
   const status = work_status === 'BLOCKED' || recording_status === 'BLOCKED' ? 'BLOCKED' :
     work_status === 'PARTIAL' || recording_status === 'PARTIAL' ? 'PARTIAL' : 'COMPLETED';
-  return {work_status, recording_status, status, unfinished, recordingPending};
+  return {outcome: {work_status, recording_status, status, unfinished, recordingPending}, accepted};
 }
 
-module.exports = {settings, skills, plan, complete};
+
+function complete(input) {
+  return evaluateCompletion(input).outcome;
+}
+
+function stage({id, request, evidence = {}, assignments} = {}) {
+  const result = plan(request);
+  const gate = result.gates.find(step => step.id === id);
+  assert(gate, 'Stage is not active for this request');
+  const active = new Set(result.gates.map(step => step.id));
+  const {outcome: prior, accepted} = evaluateCompletion({request, evidence, recording: {workspace: ''}});
+  const blockers = new Set(prior.unfinished.map(step => step.step));
+  const pending = (gate.prerequisites ?? []).filter(step => active.has(step) && blockers.has(step));
+  if (result.stopRework) pending.push('rework');
+  if (result.unresolvedDecisions.length && !['investigation', 'requirements'].includes(id)) {
+    pending.push('planner_gate');
+  }
+  if (gate.role !== 'Main') {
+    assert(Array.isArray(assignments) && assignments.length >= gate.minimum, 'Stage requires an assignment');
+    const agentIds = new Set();
+    const previouslyAssigned = new Set(result.gates
+      .slice(0, result.gates.indexOf(gate))
+      .filter(step => workflow.development.includes(step.id) && step.role !== 'Main')
+      .flatMap(step => (accepted.get(step.id) ?? []).map(row => row.actor)));
+    for (const {role, tier, model, receipt} of assignments) {
+      assert(role === gate.role && /^T[1-5]$/.test(tier) && nonEmpty(model), 'Assignment requires the stage role, tier and model');
+      if (!object(receipt) || receipt.stage !== id || receipt.role !== role || receipt.model !== model ||
+          !nonEmpty(receipt.agentId) || agentIds.has(receipt.agentId) || previouslyAssigned.has(receipt.agentId)) {
+        pending.push(role);
+      } else {
+        agentIds.add(receipt.agentId);
+      }
+    }
+  }
+  return {stage: id, executionAllowed: pending.length === 0, status: pending.length ? 'BLOCKED' : 'READY', pending};
+}
+
+module.exports = {settings, skills, plan, complete, stage};

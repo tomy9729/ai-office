@@ -11,6 +11,8 @@ Main은 사용자 요청과 적용되는 상위 정책·프로젝트 지침을 �
 
 Workspace·시간대·Ponytail·갱신 권한을 확정할 때는 `node scripts/workflow/office.cjs settings input.json`에 담당자가 확인한 `user`·`project` 설정, 해당하는 `localTimeZone`·`ponytailMode`와 사용자의 명시 요청 여부인 `updateRequested`를 전달합니다. 반환한 `workspace`·`reportTimezone`과 출처를 기록에 사용합니다. `updateAllowed`는 사용자 요청 여부를 검증하는 값이며 별도의 설치 호출은 [유지보수](../office-maintenance/SKILL.md)를 따릅니다.
 
+실행 개발 변경의 단계와 최초 인스턴스 배정은 [단일 개발 흐름](../office-workflow/SKILL.md#단일-개발-흐름)을 따릅니다.
+
 ## 역할과 권한
 
 - User는 목표·중요한 결정·승인 범위를 정합니다. Main은 사용자 질문과 응답, 요구사항·수용 기준과 계획의 통합, 위험과 티어 판단, 담당자 배정·인계, 결과의 최종 통합·보고·기록을 맡습니다. Team은 수평 원팀이며 직무와 모델은 서로 독립적으로 선택합니다.
