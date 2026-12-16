@@ -13,20 +13,20 @@
       "minimum": 1,
       "version": "plan"
     },
-    "requirements": {
-      "role": "Questioner",
+    "plan": {
+      "role": "Planner",
       "minimum": 1,
       "version": "plan",
       "prerequisites": [
         "investigation"
       ]
     },
-    "plan": {
-      "role": "Planner",
+    "approval": {
+      "role": "User",
       "minimum": 1,
       "version": "plan",
       "prerequisites": [
-        "requirements"
+        "plan"
       ]
     },
     "implementation": {
@@ -34,7 +34,7 @@
       "minimum": 1,
       "version": "work",
       "prerequisites": [
-        "plan"
+        "approval"
       ]
     },
     "review": {
@@ -158,8 +158,8 @@
   ],
   "development": [
     "investigation",
-    "requirements",
     "plan",
+    "approval",
     "implementation",
     "review",
     "test_plan",
@@ -169,7 +169,7 @@
   ],
   "planOnly": [
     "investigation",
-    "requirements",
-    "plan"
+    "plan",
+    "approval"
   ]
 }

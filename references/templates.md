@@ -47,12 +47,11 @@ S/M/L 모두 본문 제목은 `목표와 범위` → `접근과 결정 근거` �
 
 ## 실행 순서와 담당
 
-Explorer → Questioner → Planner → Implementer → Reviewer → TestPlanner → TestExecutor → QA → Main 통합 및 적용되는 PR.
+Explorer → Planner → 사용자 승인 → Implementer → Reviewer → TestPlanner → TestExecutor → QA → Main 통합 및 적용되는 PR.
 
 | 담당 예정 Role | 범위 | 기대 산출물 | 검증 기준 |
 |---|---|---|---|
 | Explorer | [실제 동작과 영향 조사] | [현재 흐름과 근거] | [대상과 영향 범위] |
-| Questioner | [주요 결정 공백 확인] | [공백 판단 또는 질문과 영향] | [필요한 사용자 결정 확정] |
 | Planner | [범위·순서·완료 기준 확정] | [버전 있는 실행 명세] | [실행과 검증 기준 일치] |
 | Implementer | [수정·필요한 commit 범위] | [최소 diff와 자체 확인 결과] | [요구사항 충족과 기존 동작 보존] |
 | Reviewer | [변경 diff 독립 검토와 필요한 재검토] | [지적 사항과 검토 결과] | [요구 충족과 회귀 여부] |
@@ -93,12 +92,11 @@ Explorer → Questioner → Planner → Implementer → Reviewer → TestPlanner
 ## 실행 순서와 담당
 **선행 의존성:** [먼저 끝나야 하는 산출물·조건과 이에 의존하는 작업]
 
-Explorer → Questioner → Planner → Implementer → Reviewer → TestPlanner → TestExecutor → QA → Main 통합 및 적용되는 PR.
+Explorer → Planner → 사용자 승인 → Implementer → Reviewer → TestPlanner → TestExecutor → QA → Main 통합 및 적용되는 PR.
 
 | 담당 예정 Role | 범위 | 기대 산출물 | 검증 기준 |
 |---|---|---|---|
 | Explorer | [실제 동작과 영향 조사] | [현재 흐름과 근거] | [대상과 영향 범위] |
-| Questioner | [주요 결정 공백 확인] | [공백 판단 또는 질문과 영향] | [필요한 사용자 결정 확정] |
 | Planner | [오류 처리 계약과 파일별 선후관계 정리] | [버전이 식별되는 실행 명세] | [완료 기준과 의존성 확인] |
 | Implementer | [확인한 파일의 구현·필요한 commit] | [제품·테스트 코드 변경 diff] | [정적 리뷰 조건] |
 | Reviewer | [파일 간 계약과 diff 독립 검토 및 필요한 재검토] | [지적 사항과 검토 결과] | [계약과 기존 동작 보존] |
@@ -140,13 +138,12 @@ Explorer → Questioner → Planner → Implementer → Reviewer → TestPlanner
 
 ## 실행 순서와 담당
 
-Explorer → Questioner → Planner → Implementer → Reviewer → TestPlanner → TestExecutor → QA → Main 통합 및 적용되는 PR.
+Explorer → Planner → 사용자 승인 → Implementer → Reviewer → TestPlanner → TestExecutor → QA → Main 통합 및 적용되는 PR.
 **병렬·통합 (선택):** [독립 범위만 병렬로 배정하는 조건과 공유 파일의 순차 통합 책임]
 
 | 담당 예정 Role | 범위 | 기대 산출물 | 검증 기준 |
 |---|---|---|---|
 | Explorer | [실제 동작과 영향 조사] | [현재 흐름과 근거] | [대상과 영향 범위] |
-| Questioner | [주요 결정 공백 확인] | [공백 판단 또는 질문과 영향] | [필요한 사용자 결정 확정] |
 | Planner | [공통 처리 설계와 의존성 정리] | [버전 있는 실행 명세] | [계약·완료 기준 확인] |
 | Implementer | [공통 처리 코드 변경·필요한 commit] | [공통 diff와 자체 확인 결과] | [호출자 계약 보존] |
 | Reviewer | [통합 diff 독립 검토·필요한 재검토] | [검토 버전·지적·확인 근거] | [모듈 간 계약과 회귀 위험] |
@@ -190,9 +187,9 @@ Main은 [모델 선택 정책](model-selection.md)에 따라 작업 유형을 �
 | `qa_[model]_check_tree_selection__ao_cross_agent_consistency_validation` | QA · [실제 모델 ID] · 트리 선택 동작 검증 |
 
 명시 요청이 없고 독립 확인 모델도 없으면 모델 부분을 생략하고 requested_model 항목도 생략합니다. 작성·runtime 적용과 정확한 UI 표시의 제한은 [담당자 표시 제목](../skills/office-delegation/SKILL.md#담당자-표시-제목)을 따릅니다.
-## Planner·Questioner 결과 전달
+## Planner 결과 전달
 
-요구사항 전달에는 Planner와 Questioner 두 역할이 있다. 배정 기준은 [Planner Gate](../skills/office-planning/SKILL.md#planner-gate), READY 실행 명세와 NEED_INFO/PLANNER_PASS의 필수 내용은 [Planner 운영](planner.md#main-전달)을 사용한다. 개발 계획 담당 Planner는 계획 버전과 READY 실행 명세를 반환한다. 중요한 질문은 Main이 먼저 도착한 결과부터 즉시 중계하고, 사용자 확정 사항과 직접 판단한 가역적 결정을 구분한다.
+요구사항과 계획은 Planner가 직접 사용자와 확인한다. 배정 기준은 [Planner Gate](../skills/office-planning/SKILL.md#planner-gate), READY 실행 명세와 승인 근거의 필수 내용은 [Planner 운영](planner.md#main-전달)을 사용한다. 개발 계획 담당 Planner는 계획 버전과 READY 실행 명세를 반환한다. Planner는 현재 계획의 명시적 승인과 실질적 변경 시 재승인을 받고, 사용자 확정 사항과 직접 판단한 가역적 결정을 구분한다.
 
 ## Agent 할당
 

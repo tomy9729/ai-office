@@ -280,8 +280,8 @@ const ids = result => result.gates.map(gate => gate.id);
 const pr = row('main', 'diff-2', {prId: '123', sourceBranch: 'topic', targetBranch: 'main'});
 const baseEvidence = {
   investigation: [row('explorer', 'plan-2')],
-  requirements: [row('questioner', 'plan-2')],
   plan: [row('planner', 'plan-2')],
+  approval: [row('User', 'plan-2')],
   implementation: [row('implementer')],
   review: [row('reviewer')],
   test_plan: [row('test-planner')],
@@ -309,7 +309,7 @@ function finish(input, evidence, recording) {
 
 
 test('every development size has the same workflow and formal plan', () => {
-  const expected = ['investigation','requirements','plan','implementation','review','test_plan','test','qa','integration','pr'];
+  const expected = ['investigation','plan','approval','implementation','review','test_plan','test','qa','integration','pr'];
   for (const workSize of ['XS','S','M','L','XL', undefined]) {
     const result = office.plan({workSize, methodKnown: true, acceptanceKnown: true});
     assert.deepEqual(ids(result), expected);
@@ -319,26 +319,51 @@ test('every development size has the same workflow and formal plan', () => {
 
 test('plan-only investigates and plans without execution, writes or a new ticket', () => {
   const result = office.plan(request('T5', {mode: 'plan', coreChange: true}));
-  assert.deepEqual(ids(result), ['investigation', 'requirements', 'plan']);
+  assert.deepEqual(ids(result), ['investigation', 'plan', 'approval']);
   assert.equal(result.ticketRequired, false);
   assert.equal(result.executionAllowed, false);
   assert.throws(() => office.stage({id: 'implementation', request: result.request}), /not active/);
 });
 
-test('Planner Gate requests early user resolution and blocks planning with a pending decision', () => {
+test('Planner can resolve pending decisions while approval and implementation wait', () => {
   const blocked = request('T1', {unresolvedDecisions: ['retention']});
   assert.equal(office.plan(blocked).plannerGate, 'NEED_INFO');
   assert.equal(finish(blocked, baseEvidence).work_status, 'BLOCKED');
   const evidence = evidenceEvents(blocked, baseEvidence);
-  const requirements = {role: 'Questioner', tier: 'T3', model: 'candidate',
-    receipt: {stage: 'requirements', role: 'Questioner', model: 'candidate', agentId: 'questioner'}};
-  assert.equal(office.stage({id: 'requirements', request: blocked, evidence, assignments: [requirements]}).status, 'READY');
   const result = office.stage({id: 'plan', request: blocked, evidence, assignments: [{
     role: 'Planner', tier: 'T3', model: 'candidate',
     receipt: {stage: 'plan', role: 'Planner', model: 'candidate', agentId: 'planner'},
   }]});
-  assert.equal(result.status, 'BLOCKED');
-  assert.ok(result.pending.includes('planner_gate'));
+  assert.equal(result.status, 'READY');
+  const approval = office.stage({id: 'approval', request: blocked, evidence});
+  assert.equal(approval.status, 'BLOCKED');
+  assert.ok(approval.pending.includes('planner_gate'));
+});
+
+test('implementation requires explicit user approval after the current plan', () => {
+  const input = request('T3');
+  const evidence = evidenceEvents(input, baseEvidence);
+  const assignment = {role: 'Implementer', tier: 'T3', model: 'candidate',
+    receipt: {stage: 'implementation', role: 'Implementer', model: 'candidate', agentId: 'implementer'}};
+  const enter = (actual, planRequest = input) => office.stage({
+    id: 'implementation', request: planRequest, evidence: actual, assignments: [assignment],
+  });
+  assert.equal(office.plan(input).executionAllowed, false);
+  assert.equal(enter(evidence).status, 'READY');
+  const [approved] = evidence.approval;
+  for (const approval of [[], [{...approved, actor: 'Main'}], [{...approved, after: []}]]) {
+    const actual = {...evidence, approval};
+    assert.deepEqual(enter(actual).pending, ['approval']);
+    assert.ok(office.complete({request: input, evidence: actual}).unfinished.some(gate => gate.step === 'approval'));
+  }
+  const revised = request('T3', {planVersion: 'plan-3'});
+  const revisedEvidence = {...evidence,
+    plan: [{...evidence.plan[0], version: 'plan-3'}],
+    investigation: [{...evidence.investigation[0], version: 'plan-3'}],
+  };
+  assert.deepEqual(enter(revisedEvidence, revised).pending, ['approval']);
+  revisedEvidence.approval = [{...approved, version: 'plan-3'}];
+  assert.equal(enter(revisedEvidence, revised).status, 'READY');
 });
 
 test('project mandatory checks precede QA and need current evidence', () => {
@@ -355,7 +380,7 @@ test('project mandatory checks precede QA and need current evidence', () => {
 test('completion rejects stale evidence and the same actor at two stages', () => {
   const input = request('T1');
   for (const [id, invalid] of [
-    ['requirements', row('explorer', 'plan-2')],
+    ['plan', row('explorer', 'plan-2')],
     ['review', row('implementer')],
     ['test_plan', row('test-planner', 'diff-1')],
     ['test', row('test-planner')],

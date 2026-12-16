@@ -11,24 +11,24 @@ User는 대표, Main은 요구사항 정의와 업무 조율자, Sub Agent는 �
 
 용어의 회사식 표현은 [README](../../README.md)를 참고합니다.
 
-- Main은 요구사항 확정·사용자 질문과 답변 중계, 배정된 조사·계획 결과의 통합, 영향 판단, Concept/모델 선택, 결과 통합과 업무 완료 기준 확인을 책임집니다. evidence 기반 최종 품질 판단은 QA, 정적 독립 diff 리뷰는 Reviewer가 담당합니다. 코드 쓰기와 test/lint/typecheck/build/commit 실행은 담당 Sub Agent에 위임합니다. Sub Agent는 배정된 작업을 수행하며 기본적으로 새 하위 agent를 만들지 않습니다.
+- Main은 Planner의 승인된 계획 확인, 배정된 조사·계획 결과의 통합, 영향 판단, Concept/모델 선택, 결과 통합과 업무 완료 기준 확인을 책임집니다. evidence 기반 최종 품질 판단은 QA, 정적 독립 diff 리뷰는 Reviewer가 담당합니다. 코드 쓰기와 test/lint/typecheck/build/commit 실행은 담당 Sub Agent에 위임합니다. Sub Agent는 배정된 작업을 수행하며 기본적으로 새 하위 agent를 만들지 않습니다.
 - Role/Concept은 담당 책임으로, 모델은 맡길 실제 작업의 [모델 선택 정책](../../references/model-selection.md)으로 선택합니다.
-- 필요한 Concept 파일만 읽습니다: [Planner 요구사항 정의 담당](../../roles/planner.md), [Questioner 요구사항 공백 검토 담당](../../roles/questioner.md), [Explorer 조사 담당](../../roles/explorer.md), [Debugger 문제 분석 담당](../../roles/debugger.md), [Implementer 개발 담당](../../roles/implementer.md), [Reviewer 리뷰 담당](../../roles/reviewer.md), [TestPlanner 테스트 설계 담당](../../roles/test-planner.md), [TestExecutor 테스트 실행 담당](../../roles/test-executor.md), [QA 최종 품질 판단 담당](../../roles/qa.md), [Specialist 전문 담당](../../roles/specialist.md). 같은 직무를 여러 명 쓸 때 각자 고유 이름과 비겹치는 범위를 정합니다.
+- 필요한 Concept 파일만 읽습니다: [Planner 요구사항 정의 담당](../../roles/planner.md), [Explorer 조사 담당](../../roles/explorer.md), [Debugger 문제 분석 담당](../../roles/debugger.md), [Implementer 개발 담당](../../roles/implementer.md), [Reviewer 리뷰 담당](../../roles/reviewer.md), [TestPlanner 테스트 설계 담당](../../roles/test-planner.md), [TestExecutor 테스트 실행 담당](../../roles/test-executor.md), [QA 최종 품질 판단 담당](../../roles/qa.md), [Specialist 전문 담당](../../roles/specialist.md). 같은 직무를 여러 명 쓸 때 각자 고유 이름과 비겹치는 범위를 정합니다.
 - [공통 역할 지침](../../roles/common.md)과 역할별 Markdown이 책임의 원본입니다. 호스트에 등록하는 TOML은 실행용 어댑터이며 agent를 자동 생성하거나 권한을 바꾸지 않습니다. 실행 도구의 권한 경계는 별도로 지킵니다.
 
-Main은 모든 실제 파일·코드·설정·로그·Git 조사부터 실행과 기록까지 담당자에게 위임합니다. Main 자신은 사용자 대화, 질문과 결정 중계, 배정, 의존성 조율, 결과 해석과 보고를 맡습니다. Child 간 직접 연락·배정은 하지 않습니다. Child가 발견한 정보·차단·질문은 Main이 필요한 담당자에게 전달합니다.
+Main은 모든 실제 파일·코드·설정·로그·Git 조사부터 실행과 기록까지 담당자에게 위임합니다. Main 자신은 사용자 대화와 Planner의 승인 결과 확인, 배정, 의존성 조율, 결과 해석과 보고를 맡습니다. Child 간 직접 연락·배정은 하지 않습니다. Planner는 사용자와 직접 대화하며 다른 Child가 발견한 정보·차단·질문은 Main이 필요한 담당자에게 전달합니다.
 
 ## 작업 운영
 
-1. Explorer 조사 후 Questioner, Planner와 나머지 단계를 단일 개발 흐름 순서대로 배정합니다.
+1. Explorer 조사 후 Planner와 나머지 단계를 단일 개발 흐름 순서대로 배정합니다.
 2. Plan Mode에서는 읽기 전용 계획을 작성하고 실행 단계는 시작하지 않습니다.
 3. 추가 역할은 변경의 위험과 범위에 맞춥니다. 독립 작업은 병렬 이득이 있을 때 병렬화하고 겹치는 파일을 쓰는 일은 순차화합니다. 정식 테스트 실행은 구현과 해당 작업의 선행 리뷰·재검토가 끝난 뒤 진행합니다. 현재 세션의 동시 실행 한도는 도구에서 확인하고 계획에만 반영하며 다음 세션의 고정 설정으로 기록하지 않습니다. 한도에 도달하면 진행 중 task 종료를 기다리고, 슬롯이 해제되지 않을 때만 runtime이 제공하는 종료 방법을 사용합니다. 한도만을 이유로 task에 부적합한 모델에 배정하지 않습니다.
 4. 배정 전에 [모델 선택 정책](../../references/model-selection.md)으로 후보를 확인하고 검증한 model·reasoning effort를 새 agent의 생성 인자로 지정합니다. 네이티브 `collaboration.spawn_agent`에서는 `task_name`에 정책 작업 유형을 전달하고 `fork_turns=none`을 명시합니다. 배정 사유와 작업 맥락은 배정 본문 및 해당 Report에 남깁니다. 후속 작업은 [Agent 실행과 종료](#agent-실행과-종료)를 따릅니다.
-5. 네이티브 위임에서 runtime이 custom-agent 선택을 제공하면 선택한 역할에서 생성한 호스트 정의을 사용합니다. 현재 collaboration.spawn_agent가 office-* agent_type을 제공하면 해당 값을 선택합니다. agent 선택 인자가 없거나 필요한 office-* 값이 지원되지 않는 runtime에서는 지원되는 일반 agent(예: default)에 공통·역할별 Markdown의 지침과 task 조건을 메시지로 전달합니다. 현재 세션에 office-planner 또는 office-questioner agent_type이 없으면 이 fallback을 사용하며 설치 후 다음 세션에서 역할 발견을 확인합니다. Concept 형식을 적용할 수 없거나 위임 도구가 없으면 위임 제한을 보고합니다.
+5. 네이티브 위임에서 runtime이 custom-agent 선택을 제공하면 선택한 역할에서 생성한 호스트 정의을 사용합니다. 현재 collaboration.spawn_agent가 office-* agent_type을 제공하면 해당 값을 선택합니다. agent 선택 인자가 없거나 필요한 office-* 값이 지원되지 않는 runtime에서는 지원되는 일반 agent(예: default)에 공통·역할별 Markdown의 지침과 task 조건을 메시지로 전달합니다. 현재 세션에 office-planner agent_type이 없으면 이 fallback을 사용하며 설치 후 다음 세션에서 역할 발견을 확인합니다. Concept 형식을 적용할 수 없거나 위임 도구가 없으면 위임 제한을 보고합니다.
 
    T3 Code의 새 배정은 [가드가 연결된 서버의 `delegate_task`](../../references/model-selection.md#t3-code-배정)와 라우팅 정책 v2를 사용합니다. 최초 후보 조회 전에 새 소문자 UUID v4를 생성해 `routing.assignmentId`에 넣고 같은 배정의 재시도에도 유지합니다. 전체 업무의 XS–XL 값은 `routing.workSize`에 쓰고, 각 배정의 실제 `taskType`과 AI Office 직무를 별도로 정합니다. 정해진 테스트 집합 실행은 전체 업무의 크기와 관계없이 `run_tests`(T1)입니다. `orchestrator_capabilities` 전체 응답을 선택기에 전달합니다. 선택기와 서버 가드는 실행 가능하고 운영자 설정에서 허용된 Codex·Claude·Antigravity 인스턴스를 모두 고려합니다. `routing.allowedProviderInstanceIds`는 자동 도출 결과이며, 배정 요청에서는 생략합니다. `task` 첫 줄의 `AI Office delegation: <JSON>`에는 실제 후보 조회에 사용한 요청과 근거를 담고, 선택기의 1순위 `target`을 그대로 전달합니다. Reviewer 배정이나 코드 리뷰에는 업무 크기에 관계없이 확인한 구현 모델 ID와 제공자 인스턴스 ID를 전달합니다. 구현 회사가 확인되면 다른 회사의 후보만 사용하고, 허용된 후보가 없으면 배정 제한을 보고합니다. AI 구현 회사가 미확인 상태면 Reviewer 배정을 보류합니다. 사람이 작성했다면 작성 근거를 기록합니다. QA 전용 XL 검증에도 확인한 구현 모델과 인스턴스 ID를 전달합니다.
 
-   헤더 다음 줄부터 공통·역할별 Markdown의 지침과 배정에 필요한 최소 범위·완료 조건을 보냅니다. `title`에는 담당자 표시 제목을 지정합니다. 호스트 `role`은 Planner의 `design`, Questioner의 `research`처럼 지원되는 값을 사용하며 `request.routing.role`에는 AI Office 직무명을 씁니다. 각 단계의 선행 결과를 확인하고 순서대로 배정합니다. 가드는 현재 capability로 새 배정을 재검증합니다. 가드가 활성화되지 않았거나 적격 후보·필요한 도구가 없으면 실행 제한을 보고합니다. 실행 전 확정 거절이나 완료된 결과의 결함은 [T3 재시도 절차](../../references/model-selection.md#실패-확인과-재시도)를 적용합니다.
+   헤더 다음 줄부터 공통·역할별 Markdown의 지침과 배정에 필요한 최소 범위·완료 조건을 보냅니다. `title`에는 담당자 표시 제목을 지정합니다. 호스트 `role`은 Planner의 `design`처럼 지원되는 값을 사용하며 `request.routing.role`에는 AI Office 직무명을 씁니다. 각 단계의 선행 결과를 확인하고 순서대로 배정합니다. 가드는 현재 capability로 새 배정을 재검증합니다. 가드가 활성화되지 않았거나 적격 후보·필요한 도구가 없으면 실행 제한을 보고합니다. 실행 전 확정 거절이나 완료된 결과의 결함은 [T3 재시도 절차](../../references/model-selection.md#실패-확인과-재시도)를 적용합니다.
 
 6. 각 할당은 **문제·완료 조건 / 담당 범위·작업 경계 / 보존할 동작 / 검증 방법과 기대 결과**의 네 묶음을 먼저 전달합니다. 기존 조사 중 후속 역할에 필요한 범위·근거·주의사항을 해당 묶음에 포함하고 티켓·업무 제목·표시 제목·요청 모델 등 작업별 식별 정보도 전달합니다. 역할·공통 보고 양식은 담당자가 접근 가능한 원본을 참조하고 접근할 수 없으면 필요한 내용을 메시지에 포함합니다. 여러 agent가 함께 작업하며 다른 사람의 변경을 되돌리지 않아야 한다는 제약을 유지합니다.
 7. 요구사항을 만족하는 최소 범위만 바꿉니다. 필수 제약과 구현 가이드를 구분하고 확인하지 않은 파일·API·타입을 지어내지 않습니다. 중요한 미확정 사항만 질문하며 독립적으로 진행할 수 있는 일은 계속합니다.

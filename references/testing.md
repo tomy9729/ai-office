@@ -1,14 +1,13 @@
 # 테스트 역할 운영
 
-현재 등록된 역할은 Planner, Questioner, Explorer, Debugger, Implementer, Reviewer, TestPlanner, TestExecutor, QA, Specialist다. Main이 요구사항 확정과 사용자 질문·답변 중계를 맡는다. Main은 수용 기준·범위를 전달할 수 있지만 세부 테스트 owner가 아니다. 테스트 설계와 실행의 모델은 다른 배정과 동일하게 실제 작업의 [모델 선택 정책](model-selection.md)을 적용한다.
+현재 등록된 역할은 Planner, Explorer, Debugger, Implementer, Reviewer, TestPlanner, TestExecutor, QA, Specialist다. Planner가 직접 사용자와 계획을 확인한다. Main은 수용 기준·범위를 전달할 수 있지만 세부 테스트 owner가 아니다. 테스트 설계와 실행의 모델은 다른 배정과 동일하게 실제 작업의 [모델 선택 정책](model-selection.md)을 적용한다.
 
 ## 입출력·handoff·책임
 
 | 역할 | 입력·시작 | owner 산출물 | 종료·handoff | 도구·테스트 경계 |
 |---|---|---|---|---|
-| Main | 사용자 요구 | 요구·수용 기준·역할 배정·통합·최종 보고 | 모호 요구는 질문, 계획은 Planner, 선택적 공백 검토는 Questioner | 코드/명령 실행은 위임, 세부 계획 owner 아님 |
-| Planner | Main의 계획 작성 또는 독립 계획 리뷰 위임 | 실행 명세 또는 검토 버전과 통과·지적 | 명세·질문·검토 결과를 Main에 반환 | 읽기 전용, 테스트 설계·실행은 테스트 담당자에 인계 |
-| Questioner | Main의 선택적 요구사항 공백 검토 위임 | 질문안·결정 영향과 근거 | NEED_INFO 또는 확인 범위를 Main에 반환 | 사용자 접촉·편집·하위 배정·테스트 없음 |
+| Main | 사용자 요구 | 요구·수용 기준·역할 배정·통합·최종 보고 | 모호 요구는 질문, 계획은 Planner, 공백 검토는 Planner | 코드/명령 실행은 위임, 세부 계획 owner 아님 |
+| Planner | Main의 계획 작성 또는 독립 계획 리뷰 위임 | 실행 명세 또는 검토 버전과 통과·지적 | 직접 대화 후 승인된 명세·검토 결과를 Main에 반환 | 읽기 전용, 테스트 설계·실행은 테스트 담당자에 인계 |
 | Explorer | 지정 조사 질문 | 코드·호출·영향 사실과 근거 | 지정 질문에 답하고 종료 | 광범위 테스트 설계/실행 없음 |
 | Debugger | 실패 관측·증거 | 재현 protocol, 실패 결과 분석·근본 원인·수정 방향 | 수정은 Implementer, 정식 계획 실행은 TestExecutor | 원인 분석 owner; 실제 재현 실행은 TestExecutor |
 | Implementer | Main의 구현 범위·제약 | 제품·테스트 코드 변경 | 변경·자체 확인 보고 | 코드 수정 owner; 테스트 계획·정식 실행 owner 아님 |
@@ -79,13 +78,13 @@ T3 테스트는 정책 선택과 서버 가드, 모의 서버 모듈의 preload 
 
 ## Owner 매트릭스
 
-| 작업 | Main | Planner | Questioner | Explorer | Debugger | Implementer | Reviewer | TestPlanner | TestExecutor | QA | Specialist |
-|---|---|---|---|---|---|---|---|---|---|---|---|
-| 요구 정의·질문 | Owner | 위임 명세 | 공백 검토·질문안 | - | - | - | - | - | - | - | - |
-| 코드 조사 | 조율 | 근거 사용 | - | Owner | 실패 근거 | 구현 범위 | diff 범위 | 변경 이해 | 계획 내 최소 확인 | evidence 이해 | 지정 조사 |
-| 제품/테스트 코드 수정 | 범위 | - | - | - | 수정방향 | Owner | - | - | 금지 | - | - |
-| 정적 리뷰 | 통합 | - | - | - | - | - | Owner | - | - | 누락 참고 | - |
-| 테스트 설계 | 범위·수용 기준 | 명세 | - | - | 진단 protocol | 테스트 코드만 | 계획 일치 여부 | Owner | 금지 | 결과 기준 이해 | - |
-| 계획 실행·증거 | 위임 | - | - | - | 원인분석에 필요한 실행을 TestExecutor에 요청 | 자체 확인 범위만 | 누락 확인 | 금지 | Owner | evidence 참고 | - |
-| 실패 원인 | 통합 | - | - | 사실 조사 | Owner | 배정 수정 | 회귀 영향 | 계획 명확성 | 증거만 | 결과 해석 | 전문 근거 |
-| 최종 품질 판단 | 최종 통합 | - | - | - | - | - | 정적 검토 | - | 금지 | Owner | - |
+| 작업 | Main | Planner | Explorer | Debugger | Implementer | Reviewer | TestPlanner | TestExecutor | QA | Specialist |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 요구 정의·질문 | 통합 | 직접 협의·승인 | - | - | - | - | - | - | - | - |
+| 코드 조사 | 조율 | 근거 사용 | Owner | 실패 근거 | 구현 범위 | diff 범위 | 변경 이해 | 계획 내 최소 확인 | evidence 이해 | 지정 조사 |
+| 제품/테스트 코드 수정 | 범위 | - | - | 수정방향 | Owner | - | - | 금지 | - | - |
+| 정적 리뷰 | 통합 | - | - | - | - | Owner | - | - | 누락 참고 | - |
+| 테스트 설계 | 범위·수용 기준 | 명세 | - | 진단 protocol | 테스트 코드만 | 계획 일치 여부 | Owner | 금지 | 결과 기준 이해 | - |
+| 계획 실행·증거 | 위임 | - | - | 원인분석에 필요한 실행을 TestExecutor에 요청 | 자체 확인 범위만 | 누락 확인 | 금지 | Owner | evidence 참고 | - |
+| 실패 원인 | 통합 | - | 사실 조사 | Owner | 배정 수정 | 회귀 영향 | 계획 명확성 | 증거만 | 결과 해석 | 전문 근거 |
+| 최종 품질 판단 | 최종 통합 | - | - | - | - | 정적 검토 | - | 금지 | Owner | - |

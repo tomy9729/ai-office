@@ -14,7 +14,6 @@ description: 착수·진행·질문·담당자 결과·최종 보고를 사용�
 | Sub Agent Role | 보고자 표시 |
 |---|---|
 | Planner | Planner · 요구사항 정의 담당 |
-| Questioner | Questioner · 요구사항 공백 검토 담당 |
 | Explorer | Explorer · 조사 담당 |
 | Debugger | Debugger · 문제 분석 담당 |
 | Implementer | Implementer · 개발 담당 |

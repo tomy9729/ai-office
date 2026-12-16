@@ -1,15 +1,14 @@
 # Planner 운영
 
-필수 규칙은 [Planner Gate](../skills/office-planning/SKILL.md#planner-gate)를 적용한다. 역할 경계는 [공통 역할](../roles/common.md), [Planner](../roles/planner.md), [Questioner](../roles/questioner.md) Markdown에서 확인한다. Main은 요구사항 확정·사용자 질문과 답변 중계·배정·결과 통합을 맡는다. Planner는 읽기 전용 근거로 실행 명세를 만들고, Questioner는 중요한 사용자 결정의 공백을 독립적으로 검토한다. 현재 구현의 사실 조사는 Explorer에게 위임하고 제한된 전문 자문은 Specialist에게 맡길 수 있다.
+필수 규칙은 [Planner Gate](../skills/office-planning/SKILL.md#planner-gate)를 적용한다. 역할 경계는 [공통 역할](../roles/common.md), [Planner](../roles/planner.md) Markdown에서 확인한다. Main은 배정과 결과 통합을 맡는다. Planner는 호스트 지원 직접 대화로 요구사항과 계획 승인을 확인한다. 현재 구현의 사실 조사는 Explorer에게 위임하고 제한된 전문 자문은 Specialist에게 맡길 수 있다.
 
 ## 경로 선택
 
 | 필요한 작업 | Main의 처리 |
 |---|---|
-| 대상·방법·완료 기준이 이미 정해진 기계적 작업 | Main이 Planner Gate에서 `PLANNER_PASS`로 판단. 업무 티어에 정식 계획이 필요하면 해당 기준을 Planner에게 전달해 버전이 표시된 실행 명세를 받음 |
+| 대상·방법·완료 기준이 이미 정해진 기계적 작업 | 개발 변경이면 Planner가 간단한 실행 명세와 해당 버전을 제시해 사용자의 승인을 받음 |
 | 범위가 제한되었으나 접근·순서·검증을 정해야 하는 계획 | `simple_execution_plan`(T2)으로 Planner 배정 |
 | 여러 파일·경계의 의존성, 대안, 통합 위험을 판단하는 계획 | 실제 작업에 따라 `implementation_plan`·`task_dependency_analysis`(T3) 또는 기존 T4/T5 유형으로 Planner 배정 |
-| 드러나지 않은 사용자 결정이 범위·설계·수용 기준을 크게 바꿀 수 있음 | 독립 Questioner를 선별 배정. 범위가 제한된 공백 검토는 `requirements_gap_review`(T3), 복잡한 요구사항 분석은 `complex_requirements_analysis`(T4), 중대한 요구 충돌 해결은 `complex_requirement_conflict_resolution`(T5) 적용. Planner도 필요한 경우 두 역할을 병렬로 배정 |
 
 필요한 계획의 성격으로 Planner 작업 유형을 고른다. S/M/L은 결과의 업무 규모를 표시한다. 계층과 모델은 [모델 선택 정책](model-selection.md)을 따른다.
 
@@ -27,17 +26,14 @@
 
 ## Main 전달
 
-Planner와 Questioner는 중요한 사용자 결정을 발견하면 공통 Agent 결과 보고의 수행 결과에 `NEED_INFO`를 담아 즉시 Main에 반환하고 종료한다. 질문안·필요 시 선택지와 추천 이유·결정에 따라 바뀌는 결과와 근거·보류할 의존 단계·가능한 독립 읽기 작업을 적는다. Questioner에서 중요한 공백이 발견되지 않으면 확인 범위와 근거를 반환한다.
-
-Main은 먼저 도착한 결과를 즉시 처리한다. 중요한 질문을 다른 child의 완료까지 보류하지 않으며 지원되는 질문 도구 또는 채팅에 전달한다. 답변을 기다리는 동안 의존 단계를 보류하고 독립적인 읽기 작업만 계속한다. 시간 경과·추천·추측으로 결정하지 않는다. 답을 받으면 같은 초안에 반영하고, 대화형 기획에서는 같은 Planner에게 후속 배정하여 답변·기존 초안·남은 질문을 전달한다. 실행 중 요구 충돌, 새 기술 제약, 큰 차이의 대안이나 완료 기준을 바꾸는 결정이 발생해도 같은 절차를 따른다.
-
-개발 변경에서 Planner는 중요한 미결정이 해소된 뒤 버전 있는 READY 실행 명세를 반환한다. 비개발 작업은 Planner Gate의 적용 범위를 따른다. 메타데이터와 호스트 출력 형식은 [계획서 템플릿](templates.md#plan-mode-업무-계획서)을 따른다.
+Planner는 직접 사용자와 반복 대화하고 현재 계획의 명시적 승인을 받은 뒤 승인된 버전과 근거를 Main에 전달한다. 직접 대화가 지원되지 않으면 차단을 보고하고 기다린다. 계획이 실질적으로 변경되면 변경 계획을 다시 승인받으며 그때까지 의존 구현을 보류한다.
 
 ```markdown
 [PLANNER_RESULT]
 
 Status: READY
-Plan Version: [정식 계획의 버전]
+Plan Version: [승인된 계획 버전]
+Approval Evidence: [사용자의 명시적 승인 근거]
 
 ## 목표와 범위
 [해결할 문제, 결과물, 변경 범위 및 핵심 제약]
@@ -61,11 +57,9 @@ Main과 각 담당자는 사용자 확정 사항을 보존한다. 실행은 기�
 
 | 요청·상황 | Gate 판단과 기대 동작 |
 |---|---|
-| 정확한 파일의 “완료됌”을 “완료됨”으로 수정하고 결과 문구를 확인 | Main이 `PLANNER_PASS`로 파일·수정·완료 확인을 짧게 전달 |
+| 정확한 파일의 “완료됌”을 “완료됨”으로 수정하고 결과 문구를 확인 | Planner가 파일·수정·완료 기준을 짧게 제시하고 승인받음 |
 | 한 화면에서 선택 초기화 시점과 회귀 확인 방법을 정해야 함 | T2 Planner가 현재 흐름을 읽고 접근·순서·검증 기준을 정리 |
-| 여러 영역의 API 계약과 구현 순서를 정해야 함 | 실제 계획 작업을 T3~T5로 분류하고 Planner 배정. 보존 정책처럼 결과 차이가 큰 미확정 결정을 찾을 필요가 있으면 Questioner를 병렬 배정 |
 | 사전에 정해진 방법과 완료 기준으로 구현 | Planner가 해당 기준을 버전 있는 READY 실행 명세로 정리 |
 | 설계 전제와 실패 시 복구 순서가 달라짐 | Explorer가 영향 경로를 갱신하고 Planner가 관련 계획·완료 기준을 수정 |
-| Planner 또는 Questioner가 먼저 데이터 보존 정책 공백을 발견 | `NEED_INFO` 즉시 반환. Main은 상대 child의 완료 전에 질문하고 독립적인 읽기만 계속. 답변을 같은 초안에 반영 |
-| READY 후 기존 API로 완료 기준을 만족할 수 없는 기술 제약 발견 | Main이 영향과 대안으로 새 중요 결정을 다시 묻고 의존 단계 보류 |
+| READY 후 기존 API로 완료 기준을 만족할 수 없는 기술 제약 발견 | Planner가 영향과 대안을 설명하고 변경 계획을 다시 승인받을 때까지 의존 단계 보류 |
 | Plan Mode에서 READY 확보 | 호스트 형식의 단일 업무 계획서를 출력하고 기존 실행 전환 절차 적용 |

@@ -66,7 +66,7 @@ function fixture(t, platform) {
 
 test('Claude installer preserves settings and startup and checks the requested model and effort', t => {
   const {config, emit, agents, install, settings, unrelated} = fixture(t, 'claude');
-  for (const role of ['planner', 'questioner']) {
+  for (const role of ['planner']) {
     const name = `office-${role}`;
     const definition = fs.readFileSync(path.join(agents, `${name}.md`), 'utf8');
     assert.ok(definition.includes(`\nname: ${name}\n`));
@@ -112,7 +112,7 @@ test('Claude installer preserves settings and startup and checks the requested m
 
 test('Antigravity startup and registered role models share the task policy', t => {
   const {config, emit, agents, unrelated} = fixture(t, 'antigravity');
-  for (const role of ['planner', 'questioner']) {
+  for (const role of ['planner']) {
     for (const model of ['flash', 'pro']) {
       const name = `office-${role}-${model}`;
       const definition = fs.readFileSync(path.join(agents, `${name}.md`), 'utf8');

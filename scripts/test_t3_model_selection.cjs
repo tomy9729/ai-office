@@ -99,7 +99,7 @@ test('planning and requirement work prefers exact profiles by task type across r
   ];
   for (const [taskType, tier, preferred] of matrix) {
     const result = resolve({taskType, role: 'Planner'});
-    assert.deepEqual(result, resolve({taskType, role: 'Questioner'}), taskType);
+    assert.deepEqual(result, resolve({taskType, role: 'Reviewer'}), taskType);
     assert.equal(result.selectedTier, tier, taskType);
     assert.equal(result.decision, 'fixed_mapping', taskType);
     assert.deepEqual(result.candidates.map(candidate => candidate.tier), [tier, tier, tier], taskType);

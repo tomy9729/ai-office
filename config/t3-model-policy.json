@@ -18,7 +18,7 @@
       "run_tests": {"speed": 18, "efficiency": 24}
     },
     "roles": {
-      "Planner": "planning", "Questioner": "planning", "Explorer": "search", "Debugger": "implementation",
+      "Planner": "planning", "Explorer": "search", "Debugger": "implementation",
       "Implementer": "implementation", "Reviewer": "review", "QA": "review", "Specialist": "analysis",
       "TestPlanner": "planning", "TestExecutor": "execution"
     },

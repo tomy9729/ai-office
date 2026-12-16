@@ -112,7 +112,8 @@ function plan(request) {
     plannerGate,
     unresolvedDecisions,
     gates: activeGates.map(id => ({id, ...workflow.steps[id], ...(id === 'project_checks' ? {checks: requiredChecks} : {})})),
-    executionAllowed: mode === 'execution' && !waiting && !stopRework,
+    // Development execution is authorized by stage() using approval evidence.
+    executionAllowed: mode === 'execution' && !activeGates.includes('approval') && !waiting && !stopRework,
     stopRework,
     workOutcome: stopRework ? (blocking ? 'BLOCKED' : 'PARTIAL') : null,
     ticketRequired: mode === 'execution' && (request.recordable ?? development),
@@ -140,7 +141,7 @@ function evaluateCompletion({request, plan: priorPlan, evidence = {}, recording 
       const expectedVersion = gate.version === 'plan' ? planRequest.planVersion :
         gate.version === 'work' ? planRequest.workVersion : undefined;
       const separateRole = planRequest.development !== false &&
-        workflow.development.includes(gate.id) && gate.role !== 'Main';
+        workflow.development.includes(gate.id) && !['Main', 'User'].includes(gate.role);
       const dependentActors = separateRole ? developmentActors :
         new Set((accepted.get(gate.independentOf) ?? []).map(row => row.actor));
       const prerequisites = (gate.prerequisites ?? []).filter(id => active.has(id));
@@ -163,6 +164,7 @@ function evaluateCompletion({request, plan: priorPlan, evidence = {}, recording 
         if (!currentVersion || row.status !== 'pass' || !initialEvent || !nonEmpty(row.proof) || !predecessorsPassed) continue;
         if ((gate.minimum && !nonEmpty(row.actor)) || dependentActors.has(row.actor)) continue;
         if (gate.checks && !gate.checks.includes(row.check)) continue;
+        if (gate.id === 'approval' && (row.actor !== 'User' || result.unresolvedDecisions.length)) continue;
         if (gate.id === 'pr' && ((!nonEmpty(row.url) && !nonEmpty(row.prId)) ||
           !nonEmpty(row.sourceBranch) || !nonEmpty(row.targetBranch))) continue;
 
@@ -222,15 +224,15 @@ function stage({id, request, evidence = {}, assignments} = {}) {
   const blockers = new Set(prior.unfinished.map(step => step.step));
   const pending = (gate.prerequisites ?? []).filter(step => active.has(step) && blockers.has(step));
   if (result.stopRework) pending.push('rework');
-  if (result.unresolvedDecisions.length && !['investigation', 'requirements'].includes(id)) {
+  if (result.unresolvedDecisions.length && !['investigation', 'plan'].includes(id)) {
     pending.push('planner_gate');
   }
-  if (gate.role !== 'Main') {
+  if (!['Main', 'User'].includes(gate.role)) {
     assert(Array.isArray(assignments) && assignments.length >= gate.minimum, 'Stage requires an assignment');
     const agentIds = new Set();
     const previouslyAssigned = new Set(result.gates
       .slice(0, result.gates.indexOf(gate))
-      .filter(step => workflow.development.includes(step.id) && step.role !== 'Main')
+      .filter(step => workflow.development.includes(step.id) && !['Main', 'User'].includes(step.role))
       .flatMap(step => (accepted.get(step.id) ?? []).map(row => row.actor)));
     for (const {role, tier, model, receipt} of assignments) {
       assert(role === gate.role && /^T[1-5]$/.test(tier) && nonEmpty(model), 'Assignment requires the stage role, tier and model');
