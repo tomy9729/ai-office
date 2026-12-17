@@ -138,3 +138,17 @@ node scripts/model-selection.cjs task-name selection.json reviewer_check_core
 실제 하위 모델을 독립적으로 관측한 경우 `observedExecutions`에 증거를 남깁니다. 초기 평가와 도구 명세는 세션의 지원 목록과 상대 평가 근거로 사용합니다. 계정 권한, 실제 비용·토큰·정확도는 별도 관측이 필요합니다. 지원 목록 자동 조회 API가 제공되지 않는 환경은 검증한 인벤토리를 사용하며 매 task마다 전체 모델을 다시 비교하지 않습니다.
 
 검증 방법과 재설치 뒤 확인 범위는 [테스트 가이드](testing.md#모델-선택-검증), hook 설정은 [설치와 업데이트 가이드](../README.md#spawn-hook-설치)를 따릅니다.
+
+## 적응형 라우팅 운영
+
+호스트 프로세스에 절대 경로인 `AI_OFFICE_ROUTING_CONFIG`와 `AI_OFFICE_ROUTING_STATE_DIRECTORY`를 설정합니다. 선택기·서버·훅이 동일한 설정과 상태 디렉터리를 읽어야 합니다. 모드는 설정 JSON의 `mode`에 지정하며 `AI_OFFICE_ROUTING_MODE`로 덮어쓸 수 있습니다.
+
+- `shadow`가 기본값입니다. 기존 후보로 실행하며 적응형 추천을 비교용으로 계산합니다. 상태 저장소와 UUID v4 배정 ID가 있으면 결정도 저장합니다. 평가나 가드 기록을 쓰지 못하면 해당 관측은 사용 불가로 처리합니다.
+- `adaptive`는 적격 후보의 적응형 순위를 실제 배정에 적용합니다. 상태 저장소와 UUID v4 배정 ID가 필요합니다. 선택 결과의 결정 ID를 T3의 `routing.decisionId` 또는 Native의 `routingDecision`에 넣고 Native는 결정 ID가 들어간 작업 이름을 생성합니다. 가드는 실제 역할과 대상 및 현재 적격성을 확인하며, 승인·기록·중복 실행 확인에 실패하면 호출을 중단합니다.
+- `legacy`는 적응형 평가와 학습을 끄는 복구 모드입니다. 진행 중인 호출의 접수 여부와 부작용을 먼저 확인하고 설정을 변경한 뒤, 새 배정을 기존 방식으로 선택합니다. 이전 결정 ID는 새 모드에서 재사용하지 않습니다.
+
+설정 JSON은 `allowedBrands`, `allowedProfiles`, `halfLifeDays`, `minSamples`, `exploration`, `learning`, `sensitivity`, `preferences`, `native`, `profiles`를 받습니다. T3는 현재 capability의 모델·옵션을 읽습니다. Native는 설치된 런타임 지원 목록 또는 `native.<host>`에 등록한 `schemaVersion: 1`, `source: "operator"` 또는 `"runtime-export"`, `profiles` 인벤토리를 사용합니다. 운영자가 실제 조합을 확인해 갱신해야 하며, Native 목록을 호출마다 계정에서 자동 조회하는 기능은 없습니다. Antigravity는 설치된 역할 변형의 모델만 사용합니다. 비용과 지연은 확인한 값만 입력합니다.
+
+증거 검증 프로세스에는 Ed25519 공개 키 PEM의 절대 경로를 `AI_OFFICE_ROUTING_EVIDENCE_PUBLIC_KEY`로 제공하고 개인 키는 별도로 보관합니다. 운영자가 실제 접수를 확인하면 `decisionId`, 호스트 영수증 지문 `receipt`, `acceptedAt`을 서명해 `node scripts/workflow/office.cjs routing-receipt receipt.json`으로 가져옵니다. 서명은 `signature`를 제외한 JSON에 대한 `routing-evidence.cjs`의 정규화 SHA-256 해시를 ASCII로 변환해 Ed25519로 서명한 Base64 값입니다.
+
+독립 검증 후 같은 방식으로 결과에 서명하고 `node scripts/workflow/office.cjs routing-outcome outcome.json`으로 가져옵니다. 결과에는 결정 ID, 출처, 영수증 지문, 증거 지문 목록, 결과·실행 상태, 관측 프로필 ID, 완료 시각, 확인 결과를 넣습니다. 품질 학습에는 접수가 확인된 완료 결과와 독립 확인이 필요합니다. 고위험 배정은 현재 확인 항목을 모두 통과한 비교 가능한 성공 표본이 필요하고 탐색을 하지 않습니다. 자동 접수·결과 수집이나 제공자별 사용량·비용 정규화는 제공하지 않습니다.

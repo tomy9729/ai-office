@@ -226,7 +226,7 @@ if (require.main === module) {
         'Usage: node scripts/model-selection.cjs task-name <selection.json> <base> [--runtime=claude|antigravity]');
       const { taskName } = require('./spawn-task-selection.cjs');
       const { model, reasoning_effort, reason, ...request } = readJson(selectionPath);
-      resolveSelection(request, inventories[runtime]);
+      if (!request.routingDecision) resolveSelection(request, inventories[runtime]);
       process.stdout.write(taskName(thirdArg, request) + '\n');
       return;
     }

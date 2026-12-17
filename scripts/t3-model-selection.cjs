@@ -3,6 +3,10 @@ const {createHash} = require('node:crypto');
 const {isDeepStrictEqual} = require('node:util');
 const {classifySelection, resolveProfiles} = require('./model-selection.cjs');
 const {tiers} = require('../config/model-policy.json');
+const adaptive = require('./adaptive-routing.cjs');
+const evidence = require('./routing-evidence.cjs');
+const {digest, event, token} = evidence;
+const reasoningOptions = {codex: 'reasoningEffort', claudeAgent: 'effort', antigravity: 'thought_level'};
 
 const NO_REASONING = '__t3_no_reasoning_option__';
 const nonEmpty = value => typeof value === 'string' && value.trim().length > 0;
@@ -78,10 +82,10 @@ function validateAttempts(request, selection, policy, profiles, providers) {
   return attempts;
 }
 
-function prepareRouting(request, selection, policy, profiles, providers, allowedProviderInstanceIds) {
+function prepareRouting(request, selection, policy, profiles, providers, allowedProviderInstanceIds, adaptiveMode) {
   const routing = request.routing;
   if (!hasOnly(routing, ['policyVersion', 'assignmentId', 'role', 'workSize', 'allowedProviderInstanceIds',
-    'implementationProviderInstanceIds', 'providerSignals', 'attempts']) || routing.policyVersion !== 2 ||
+    'implementationProviderInstanceIds', 'providerSignals', 'attempts', 'decisionId', 'implementationDecisionIds']) || routing.policyVersion !== 2 ||
     policy?.policyVersion !== routing.policyVersion || !nonEmpty(routing.role) || !Object.hasOwn(policy.roles, routing.role) ||
     (routing.workSize !== undefined && (!nonEmpty(routing.workSize) || !Object.hasOwn(workTiers, routing.workSize)))) {
     throw new Error('Invalid routing policyVersion, AI Office role, workSize or routing field.');
@@ -116,6 +120,7 @@ function prepareRouting(request, selection, policy, profiles, providers, allowed
     }
     signals.set(signal.providerInstanceId, signal);
   }
+  if (adaptiveMode && role === 'QA' && !routing.workSize) throw new Error('Adaptive QA requires the actual work size.');
   const strictReview = role === 'Reviewer' || [...selection.taskTypes, selection.similarTaskType]
     .some(type => reviewTypes.includes(type));
   const review = strictReview || role === 'QA';
@@ -137,8 +142,18 @@ function prepareRouting(request, selection, policy, profiles, providers, allowed
   }
   const unresolvedImplementationFamily = strictReview && !implementingDrivers.size &&
     (request.avoidModels.length > 0 || implementationProviderInstanceIds.length > 0);
-  const attempts = validateAttempts(request, selection, policy, profiles, providers);
-  return {assignmentId: routing.assignmentId, role, review, strictReview, attempts, signals,
+  const implementing = adaptiveMode && (strictReview || role === 'QA' && routing.workSize === 'XL')
+    ? adaptive.implementationProfiles(routing.implementationDecisionIds) : [];
+  const historicalProfiles = adaptiveMode && Array.isArray(routing.attempts) ? routing.attempts.flatMap(({tier, target}, index) => {
+    const decisionId = digest([adaptive.version, 't3', routing.assignmentId, index]);
+    const prior = event('decisions', decisionId)?.authorized;
+    if (!prior || !isDeepStrictEqual(prior.target, target)) return [];
+    const driverKind = providers.find(provider => provider.providerInstanceId === target.providerInstanceId)?.driverKind;
+    const [option] = Object.entries(target.options);
+    return [{driverKind, tier, model: target.model, ...(option && {reasoning: {id: option[0], value: option[1]}})}];
+  }) : [];
+  const attempts = validateAttempts(request, selection, policy, [...profiles, ...historicalProfiles], providers);
+  return {assignmentId: routing.assignmentId, role, review, strictReview, attempts, signals, implementing,
     implementingDrivers, implementationProviderInstanceIds,
     unresolvedImplementationFamily,
     workSize: routing.workSize ?? null};
@@ -146,8 +161,12 @@ function prepareRouting(request, selection, policy, profiles, providers, allowed
 
 function routingExclusion(profile, routing, avoided) {
   const {providerInstanceId, model, driverKind} = profile;
-  if (routing.unresolvedImplementationFamily) return 'implementation_family_unknown';
-  if (routing.strictReview && routing.implementingDrivers.has(driverKind)) return 'implementing_provider_family';
+  if (routing.unresolvedImplementationFamily && !routing.implementing.length) return 'implementation_family_unknown';
+  if (routing.strictReview && (routing.implementing.length
+    ? routing.implementing.some(p => p.brand === profile.executionProfile?.brand)
+    : routing.implementingDrivers.has(driverKind))) return 'implementing_provider_family';
+  if (routing.review && routing.workSize === 'XL' && routing.implementing.some(p => p.model === model ||
+    p.instanceId === providerInstanceId)) return 'implementing_model_or_instance';
   if (routing.review && avoided.has(model)) return 'implementing_model';
   if (routing.review && routing.workSize === 'XL' && routing.implementationProviderInstanceIds.includes(providerInstanceId)) {
     return 'implementing_instance';
@@ -240,7 +259,45 @@ function operatorProviderScope() {
   return scope;
 }
 
-function resolveT3Selection(request, capabilities, policy = require('../config/t3-model-policy.json')) {
+function discoveredProfiles(provider, config, tier, scoped) {
+  if (!Array.isArray(provider.models) || !Object.hasOwn(reasoningOptions, provider.driverKind)) return [];
+  const instanceId = provider.providerInstanceId;
+  const harness = provider.harness ?? provider.driverKind;
+  const defaultBrand = adaptive.knownBrands[provider.driverKind];
+  const brand = provider.brand ?? defaultBrand;
+  if (brand !== defaultBrand && (!scoped || !config.allowedBrands?.includes(brand))) return [];
+  const seen = new Set();
+  return provider.models.flatMap(model => {
+    if (!token(model?.id)) return [];
+    const reasonOption = reasoningOptions[provider.driverKind];
+    if (model.options != null && (!Array.isArray(model.options) || model.options.some(option =>
+      !token(option?.id) || !Array.isArray(option.values) || !option.values.every(token)) ||
+      new Set(model.options.map(option => option.id)).size !== model.options.length)) return [];
+    const values = model.options?.find(option => option.id === reasonOption)?.values;
+    const operator = config.profiles[instanceId]?.[model.id] ?? {};
+    if (!object(operator) || Object.keys(operator).some(key => ![
+      'capabilities', 'lifecycle', 'contextTokens', 'tools', 'modalities', 'cost', 'latencyMs',
+    ].includes(key))) throw new Error('Invalid operator profile metadata.');
+    return ([...(values ?? [null])]).map(value => {
+      const reasoning = value === null ? null : {id: reasonOption, value};
+      const key = digest([model.id, reasoning]);
+      if (seen.has(key)) throw new Error('T3 runtime model/option identity is ambiguous.');
+      seen.add(key);
+      const executionProfile = adaptive.profile('t3', {...operator, brand, model: model.id, instanceId, harness,
+        modelVersion: model.version ?? null, revision: model.revision ?? null,
+        ...(model.tools != null && {tools: model.tools}), ...(model.modalities != null && {modalities: model.modalities}),
+        ...(model.contextTokens != null && {contextTokens: model.contextTokens}),
+        options: reasoning ? {[reasoning.id]: reasoning.value} : {},
+        available: model.available !== false && provider.available !== false && model.retired !== true,
+        lifecycle: model.retired === true ? 'retired' : operator.lifecycle,
+        quotaPercent: provider.remainingQuotaPercent ?? null, loadPercent: provider.loadPercent ?? null});
+      return {driverKind: provider.driverKind, providerInstanceId: instanceId, model: model.id, tier, reasoning,
+        reasoning_effort: value, rationale: 'Host capability inventory', executionProfile};
+    });
+  });
+}
+
+function resolveT3Selection(request, capabilities, policy = require('../config/t3-model-policy.json'), {live = false} = {}) {
   const selection = classifySelection(request);
   const {providerInstanceId, excludedProviderInstanceIds = [], retryTier, avoidModels = []} = request;
   if (providerInstanceId !== undefined && !nonEmpty(providerInstanceId)) {
@@ -283,26 +340,43 @@ function resolveT3Selection(request, capabilities, policy = require('../config/t
   const providerIds = providers.map(provider => provider.providerInstanceId);
   if (new Set(providerIds).size !== providerIds.length) throw new Error('Duplicate T3 provider instance ID');
   const useRouting = request.routing !== undefined;
+  const config = adaptive.configuration();
+  const adaptiveMode = config.mode === 'adaptive';
+  let routingEvaluationStatus = config.evaluationStatus;
+  if (adaptiveMode && !useRouting) throw new Error('Adaptive T3 selection requires the version 2 routing request.');
   const operatorScope = useRouting ? operatorProviderScope() : null;
+  const retained = Array.isArray(request.routing?.attempts) ? request.routing.attempts.at(-1)?.tier : null;
+  const currentTier = selection.promotion?.tier ?? retained ?? selection.selectedTier;
   const providerStates = providers.map(provider => {
     const instanceId = provider.providerInstanceId;
     const inherited = instanceId === inheritedProviderInstanceId;
     const profilesForDriver = profiles.filter(profile => profile.driverKind === provider.driverKind);
     const capabilityExclusion = providerCapabilityExclusion(provider, inherited, runtimeMode);
+    let discovery = [];
+    if (useRouting && config.mode !== 'legacy' && !routingEvaluationStatus && !capabilityExclusion) try {
+      discovery = discoveredProfiles(provider, config, currentTier, operatorScope?.has(instanceId));
+    } catch (error) {
+      if (adaptiveMode) throw error;
+      routingEvaluationStatus = 'unavailable';
+    }
     let scopeExclusion = capabilityExclusion;
-    if (useRouting && !scopeExclusion) {
+    if (adaptiveMode && !scopeExclusion) {
+      if (operatorScope ? !operatorScope.has(instanceId) : !inherited) scopeExclusion = 'provider_not_allowed';
+      else if (!discovery.length) scopeExclusion = 'provider_models_unavailable';
+    } else if (useRouting && !scopeExclusion) {
       if (!profilesForDriver.some(profile => supportsProfile(provider.models, profile))) {
         scopeExclusion = 'provider_models_unavailable';
       } else if (operatorScope && !operatorScope.has(instanceId)) {
         scopeExclusion = 'provider_not_allowed';
       }
     }
-    return {instanceId, inherited, provider, profilesForDriver, scopeExclusion};
+    return {instanceId, inherited, provider, profilesForDriver, scopeExclusion, discovery, capabilityExclusion};
   });
   const allowedProviderInstanceIds = providerStates.filter(state => !state.scopeExclusion)
     .map(state => state.instanceId).sort();
   const routing = !useRouting ? null :
-    prepareRouting(request, selection, policy.routing, profiles, providers, allowedProviderInstanceIds);
+    prepareRouting(request, selection, policy.routing, adaptiveMode ? providerStates.flatMap(state => state.discovery) : profiles,
+      providers, allowedProviderInstanceIds, adaptiveMode);
 
   const providerExclusions = [];
   const providerProfiles = [];
@@ -334,7 +408,44 @@ function resolveT3Selection(request, capabilities, policy = require('../config/t
     routing ? selection.promotion?.tier ?? retainedTier : retryTier);
   if (routing) {
     const {assignmentId, role, workSize, attempts} = routing;
-    const ranked = rankCandidates(candidates, selection, routing, policy.routing);
+    const legacy = adaptiveMode ? [] : rankCandidates(candidates, selection, routing, policy.routing);
+    let ranked = legacy;
+    let routingDecision;
+    if (config.mode !== 'legacy' && !routingEvaluationStatus) try {
+      const task = adaptive.taskOf(request, {...selection, selectedTier: currentTier}, role, workSize, 't3', config);
+      const {decisionId, allowedProviderInstanceIds: assertedScope, ...routingRequest} = request.routing;
+      const entries = providerStates.flatMap(({discovery, instanceId, scopeExclusion, capabilityExclusion, inherited}) =>
+        discovery.map(profile => {
+          const signal = routing.signals.get(instanceId);
+          const p = profile.executionProfile;
+          const own = (operatorScope ? operatorScope.has(instanceId) : inherited);
+          const override = selection.userOverride;
+          const conflict = (providerInstanceId && providerInstanceId !== instanceId) ||
+            (override?.model && override.model !== profile.model) ||
+            (override?.reasoning_effort && override.reasoning_effort !== profile.reasoning_effort);
+          const reason = (adaptiveMode ? scopeExclusion : capabilityExclusion) ?? (!own ? 'provider_not_allowed' :
+            conflict ? 'user_override' : routingExclusion(profile, routing, avoided));
+          return {profile: {...p, quotaPercent: p.quotaPercent ?? signal?.remainingQuotaPercent ?? null,
+            loadPercent: p.loadPercent ?? signal?.loadPercent ?? null}, reason,
+          target: targetOf(profile), tier: profile.tier, driverKind: profile.driverKind, rationale: profile.rationale};
+        }));
+      const legacyEntries = legacy.map(candidate => {
+        const matched = entries.find(entry => isDeepStrictEqual(entry.target, candidate.target));
+        return {...candidate, profile: matched?.profile ?? adaptive.profile('t3', {
+          brand: adaptive.knownBrands[candidate.driverKind], model: candidate.target.model, options: candidate.target.options,
+          harness: candidate.driverKind, instanceId: candidate.target.providerInstanceId,
+        })};
+      });
+      const routed = adaptive.route({request: {...request, routing: routingRequest}, selection, task, entries,
+        config, legacy: legacyEntries, assignmentId, attempts, pinned: config.mode === 'adaptive' || live ? decisionId : null, live});
+      routingDecision = routed.routingDecision;
+      routingEvaluationStatus = routed.evaluationStatus;
+      if (adaptiveMode) ranked = routed.ordered.map(({target, tier, driverKind, rationale, profile}) =>
+        ({target, tier, driverKind, rationale, executionProfile: profile}));
+    } catch (error) {
+      if (adaptiveMode) throw error;
+      routingEvaluationStatus = 'unavailable';
+    }
     let reviewCoverage = null;
     if (routing.strictReview || (routing.review && workSize === 'XL')) {
       if (routing.strictReview && !routing.implementingDrivers.size) reviewCoverage = 'implementation_family_unknown';
@@ -342,7 +453,8 @@ function resolveT3Selection(request, capabilities, policy = require('../config/t
       else if (!routing.implementingDrivers.size) reviewCoverage = 'implementation_family_unknown';
       else reviewCoverage = routing.implementingDrivers.has(ranked[0].driverKind) ? 'same_family_only' : 'independent_family';
     }
-    return {...result,
+    return {...result, ...(routingEvaluationStatus && {routingEvaluationStatus}),
+      ...(adaptiveMode && {selectedTier: currentTier}), ...(routingDecision && {routingDecision}),
       routing: {policyVersion: policy.routing.policyVersion, assignmentId, role, workSize, workTier: workTiers[workSize] ?? null,
         allowedProviderInstanceIds, providerExclusions, attempts, reviewCoverage},
       candidates: ranked,

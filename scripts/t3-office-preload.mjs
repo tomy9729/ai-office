@@ -11,7 +11,7 @@ const serviceStart = '\treturn OrchestratorMcpService.of({\n\t\tscheduleTask: fn
 const serviceEnd = '\t});\n});\nconst layer$40 = effect(OrchestratorMcpService, make$12);';
 const capabilitiesStart = '\t\tcapabilities: fn("OrchestratorMcpService.capabilities")(function* (scope, input = {}) {';
 const toolDescription = 'Start one child agent with only `task`. No parent history. Separate checkout or PR per child: `isolation:\'worktree\'`. Keep `taskId` for `task_status` and `task_cancel`. No secrets in `task`.';
-const guardedToolDescription = toolDescription + ' Run scripts/t3-model-selection.cjs with the full orchestrator_capabilities response and use the first eligible exact target. Generate a fresh lowercase UUID v4 with node:crypto randomUUID() as request.routing.assignmentId before first selection and reuse it through retries. The server derives eligible instances from host capabilities and operator settings. Start task with a version 2 metadata line like `AI Office delegation: {"request":{"taskType":"run_tests","routing":{"policyVersion":2,"role":"TestExecutor","assignmentId":"a87c0cc1-656e-4db3-93ce-f4fffe1f8600"}}}` using the actual task type and AI Office role. Put the work instruction on the next line. For reviews include request.avoidModels with the known implementing model IDs, or [] when none are known. Include providerRestriction for explicit instance restrictions. Record eligible retry outcomes in request.routing.attempts.';
+const guardedToolDescription = toolDescription + ' Run scripts/t3-model-selection.cjs with the full orchestrator_capabilities response and use the first eligible exact target. Generate a fresh lowercase UUID v4 with node:crypto randomUUID() as request.routing.assignmentId before first selection and reuse it through retries. The server derives eligible instances from host capabilities and operator settings. Start task with a version 2 metadata line like `AI Office delegation: {"request":{"taskType":"run_tests","routing":{"policyVersion":2,"role":"TestExecutor","assignmentId":"a87c0cc1-656e-4db3-93ce-f4fffe1f8600"}}}` using the actual task type and AI Office role. Put the work instruction on the next line. For reviews include request.avoidModels with the known implementing model IDs, or [] when none are known. Include providerRestriction for explicit instance restrictions. In adaptive mode copy routingDecision.id to request.routing.decisionId before calling and record observed implementationDecisionIds for independent review. Record eligible retry outcomes in request.routing.attempts.';
 const describeTool = description => `const DelegateTaskTool = make$127("delegate_task", {\n\tdescription: ${JSON.stringify(description)},`;
 const delegationStart = [
   '\t\tdelegateTask: fn("OrchestratorMcpService.delegateTask")(function* (callerScope, input) {',
@@ -56,17 +56,15 @@ const localValidation = [
   '\t\t\t\t\tconst optionRecord = options === void 0 ? void 0 : Object.fromEntries(options.map(({ id, value }) => [id, value]));',
   '\t\t\t\t\tif (options !== void 0 && Object.keys(optionRecord).length !== options.length) throw new Error("T3 delegation options must have unique IDs.");',
   '\t\t\t\t\tconst policyInput = options === void 0 ? input : { ...input, target: { ...input.target, options: optionRecord } };',
-  '\t\t\t\t\tapproved = aiOfficeGuard.validateT3ToolInput(policyInput, capabilities).target;',
+  '\t\t\t\t\tapproved = aiOfficeGuard.validateT3ToolInput(policyInput, capabilities);',
   '\t\t\t\t} catch (error) {',
   '\t\t\t\t\treturn yield* failure$2("invalid_request", `AI Office delegation: ${error.message}`);',
   '\t\t\t\t}',
   '\t\t\t}',
 ].join('\n');
 const resolvedValidation = [
-  '\t\t\tconst actual = target.modelSelection;',
-  '\t\t\tif (approved !== void 0 && (actual.instanceId !== approved.providerInstanceId || actual.model !== approved.model ||',
-  '\t\t\t\t!Object.entries(approved.options).every(([id, value]) => actual.options?.some((option) => option.id === id && option.value === value)))) {',
-  '\t\t\t\treturn yield* failure$2("invalid_request", "AI Office delegation: T3 resolved a different provider, model or reasoning option.");',
+  '\t\t\ttry { aiOfficeGuard.verifyResolved(approved, target.modelSelection); } catch (error) {',
+  '\t\t\t\treturn yield* failure$2("invalid_request", `AI Office delegation: ${error.message}`);',
   '\t\t\t}',
 ].join('\n');
 

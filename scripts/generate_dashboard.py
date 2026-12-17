@@ -17,6 +17,7 @@ import json
 import os
 from pathlib import Path
 import re
+import subprocess
 import tempfile
 from urllib.parse import quote
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -362,13 +363,73 @@ def render(root, target, data, view, targets):
     return TEMPLATE.replace("__DATA__", encoded)
 
 
-def generate(workspace, today, timezone, *, current_date=None):
+def routing_attempts(directory):
+    root = Path(directory)
+    if not root.is_absolute():
+        raise ValueError("Routing state directory must be absolute")
+
+    def pick(value, names):
+        return {k: value.get(k) for k in names.split()} if isinstance(value, dict) else None
+
+    rows = []
+    files = sorted((root / "decisions").glob("*.json"))
+    verified = {}
+    if files and os.environ.get("AI_OFFICE_ROUTING_EVIDENCE_PUBLIC_KEY"):
+        try:
+            result = subprocess.run(
+                ["node", str(Path(__file__).with_name("dashboard-routing-evidence.cjs"))],
+                input=json.dumps([p.stem for p in files]), capture_output=True, text=True,
+                encoding="utf-8", check=True, timeout=60,
+                env={**os.environ, "AI_OFFICE_ROUTING_STATE_DIRECTORY": str(root)})
+            verified = json.loads(result.stdout)
+        except (OSError, subprocess.SubprocessError, ValueError):
+            pass
+    for path in files:
+        if not re.fullmatch("[a-f0-9]{64}", path.stem):
+            continue
+        try:
+            d = json.loads(path.read_text("utf-8-sig"))
+        except (OSError, ValueError):
+            continue
+        if not isinstance(d, dict) or d.get("version") != "adaptive-routing-v1" or d.get("id") != path.stem:
+            continue
+
+        def event(kind):
+            file = root / kind / path.name
+            try:
+                e = json.loads(file.read_text("utf-8-sig"))
+            except (OSError, ValueError):
+                return {}
+            return e if isinstance(e, dict) and e.get("id") == path.stem else {}
+
+        evidence = verified.get(path.stem, {})
+        o = evidence.get("outcome", {})
+        execution = o.get("executionState")
+        profile = "brand model modelVersion"
+        row = pick(d, "assignmentId attempt at mode exploring explorationRate")
+        row.update(predicted=pick(d.get("predicted"), profile), authorized=pick(d.get("authorized"), profile),
+                   guard=event("guard").get("at"), dispatchClaim=event("dispatchClaim").get("at"),
+                   acceptedAt=evidence.get("acceptedAt"), verification=evidence.get("verification", "unavailable"),
+                   executionState=execution if execution in ("before_start", "partial", "unknown", "completed") else None,
+                   actual=pick(o.get("profile"), profile), outcome=pick(o, "state at source score confidence"),
+                   reason=(d.get("task") or {}).get("tierReason"),
+                   probabilities=[pick(p, "brand initial expected") for p in d.get("probabilities") or []],
+                   evaluations=[pick(p, profile + " lifecycle quality confidence effectiveSamples verifiedComparable")
+                                for p in d.get("evaluations") or []])
+        rows.append(row)
+    return sorted(rows, key=lambda r: (r["assignmentId"] or "", r["attempt"] or 0))
+
+
+def generate(workspace, today, timezone, *, current_date=None, routing_state_directory=None):
     root = Path(workspace).resolve(strict=True)
     if not root.is_dir():
         raise ValueError("Workspace must be a directory")
     reports, decisions = collect(root)
     current_date = current_date or datetime.now(ZoneInfo(timezone)).date()
     data = dataset(reports, decisions, current_date, timezone)
+    directory = routing_state_directory or os.environ.get('AI_OFFICE_ROUTING_STATE_DIRECTORY')
+    if directory:
+        data['routing_attempts'] = routing_attempts(directory)
     archive_data = data if today == current_date else dataset(reports, decisions, today, timezone)
     year, week, _ = today.isocalendar()
     dashboard = root / "Dashboard"
@@ -412,11 +473,12 @@ def main():
     parser.add_argument("--workspace", required=True, type=Path)
     parser.add_argument("--timezone", default="UTC")
     parser.add_argument("--date", type=date.fromisoformat, help="Archive date (default: today in timezone); Current always uses today")
+    parser.add_argument('--routing-state-directory', type=Path)
     args = parser.parse_args()
     try:
         zone = ZoneInfo(args.timezone)
         today = args.date or datetime.now(zone).date()
-        data = generate(args.workspace, today, args.timezone)
+        data = generate(args.workspace, today, args.timezone, routing_state_directory=args.routing_state_directory)
     except (OSError, ValueError, ZoneInfoNotFoundError) as error:
         parser.exit(1, f"Dashboard generation failed: {error}\n")
     print(f"Dashboard generated: Current {data['date']}, Archive {today} ({data['periods']['current']['summary']['count']} reports)")

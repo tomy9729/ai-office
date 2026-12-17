@@ -13,13 +13,16 @@ function check(input) {
     throw new Error('T3 Code requires delegate_task for AI Office assignments.');
   }
 
-  const { task_name, model, reasoning_effort, fork_turns } = input.tool_input ?? {};
+  const { task_name, model, reasoning_effort, fork_turns, agent_type } = input.tool_input ?? {};
   if (fork_turns !== 'none') {
     throw new Error('Set fork_turns to none so spawn_agent can apply the model and reasoning effort overrides.');
   }
   const { selectionFromTaskName } = require('./spawn-task-selection.cjs');
   const { validateSelection } = require('./model-selection.cjs');
-  validateSelection(selectionFromTaskName(task_name), { model, reasoning_effort });
+  const request = selectionFromTaskName(task_name);
+  const {guardNative, nativeRole} = require('./workflow/select.cjs');
+  const pair = {model, reasoning_effort};
+  if (!guardNative('codex', request, pair, nativeRole(agent_type))) validateSelection(request, pair);
 }
 
 try {

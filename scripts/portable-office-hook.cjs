@@ -39,8 +39,12 @@ function checkClaude(input) {
 
   const { validateSelection } = require('./model-selection.cjs');
   const { claude } = require('../config/portable-office-models.json');
-  validateSelection(requestFromPrompt(prompt), { model, reasoning_effort: effort }, claude);
+  const {guardNative, nativeRole} = require('./workflow/select.cjs');
+  const request = requestFromPrompt(prompt);
   checkWorkspaceRole(subagent_type, input, '.claude');
+  const pair = {model, reasoning_effort: effort};
+  if (!guardNative('claude', request, pair, nativeRole(subagent_type))) validateSelection(request, pair, claude);
+
 }
 
 function checkInstalledRole(agentsDirectory, type, model) {
@@ -101,9 +105,11 @@ function checkAntigravity(input, agentsDirectory) {
     if (typeof role !== 'string' || !role.trim()) throw new Error('Set the Antigravity Role display title.');
 
     const { validateAntigravitySelection } = require('./model-selection.cjs');
-    validateAntigravitySelection(requestFromPrompt(prompt), model);
     checkWorkspaceRole(type, input, '.agents');
     checkInstalledRole(agentsDirectory, type, model);
+    const {guardNative, nativeRole} = require('./workflow/select.cjs');
+    const request = requestFromPrompt(prompt);
+    if (!guardNative('antigravity', request, {model}, nativeRole(variant[1]))) validateAntigravitySelection(request, model);
   }
 }
 

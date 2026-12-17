@@ -111,3 +111,12 @@ Archive는 Daily 하루 하나, Weekly ISO 주 하나, Monthly 월 하나로 갱
 재개는 같은 티켓·Report·INDEX 행을 갱신하고 실패한 단계부터 진행한다. 이미 성공한 단계는 필요한 변경이 없으면 반복하지 않는다. 업무 결과가 바뀌지 않았다면 구현·리뷰·검증을 반복하지 않는다. Decision도 같은 결정을 중복 추가하지 않는다.
 
 Dashboard 생성 직전 Report·INDEX에 전체 완료 예정 값을 반영하고 해결된 recording_issue를 생략하거나 null로 지운다. 생성 성공 후에만 전체 완료를 선언한다. 생성 실패 시 전체 PARTIAL/BLOCKED와 실패 이유를 복구하며 업무 상태는 보존한다. 복구 저장도 실패하면 대화에 실제 결과와 기록 불일치를 명시한다. generator는 원본 Report·INDEX·Decision을 수정하지 않는다. 재생성은 같은 기간의 기존 출력 파일을 갱신하며 티켓이나 Report를 새로 만들지 않는다.
+
+Dashboard Current Analytics reads optional operator ledger snapshots from an absolute
+`--routing-state-directory` or `AI_OFFICE_ROUTING_STATE_DIRECTORY` (CLI takes precedence).
+`routing_attempts` joins decisions, guard, dispatchClaim, receipts and outcomes by decision ID.
+Attempt zero is initial. Only an outcome profile supplies the actual model. Missing
+evidence stays null. Brand probabilities are forecasts. The ledger covers the whole
+configured directory independently of report filters. Archives retain report-period scope.
+Host receipts expose only acceptedAt. Outcomes may supply executionState (before_start, partial, unknown, completed).
+Authenticated execution fields require Node and AI_OFFICE_ROUTING_EVIDENCE_PUBLIC_KEY. Invalid or unavailable evidence leaves receipt and actual model fields empty.

@@ -3,6 +3,7 @@
 const token = /^[a-z0-9]+(?:_[a-z0-9]+)*$/;
 const fields = {
   taskType: token,
+  routingDecision: /^[a-f0-9]{64}$/,
   taskTypes: [token],
   similarTaskType: token,
   compositeReason: token,
@@ -24,14 +25,16 @@ function taskName(base, request) {
     throw new Error('Use a snake_case task name and only policy fields with non-sensitive identifiers in selection metadata.');
   }
   if (Object.keys(request).length === 1 && request.taskType) return base + '__ao_' + request.taskType;
+  if (Object.keys(request).length === 1 && request.routingDecision) return base + '__aor_' + request.routingDecision;
   return base + '__aox_' + Buffer.from(JSON.stringify(request), 'utf8').toString('hex');
 }
 
 function selectionFromTaskName(name) {
-  const match = typeof name === 'string' && /^([a-z0-9]+(?:_[a-z0-9]+)*)__(ao|aox)_([a-z0-9_]+)$/.exec(name);
+  const match = typeof name === 'string' && /^([a-z0-9]+(?:_[a-z0-9]+)*)__(ao|aox|aor)_([a-z0-9_]+)$/.exec(name);
   if (!match) throw new Error('Set task_name to <base>__ao_<task_type> or use the task-name command for an exception.');
   const [, base, format, suffix] = match;
   if (format === 'ao' && token.test(suffix)) return { taskType: suffix };
+  if (format === 'aor' && fields.routingDecision.test(suffix)) return { routingDecision: suffix };
   if (format === 'aox' && /^(?:[0-9a-f]{2})+$/.test(suffix)) {
     let request;
     try {

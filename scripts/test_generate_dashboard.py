@@ -16,6 +16,29 @@ class DashboardTest(unittest.TestCase):
         (self.root / "Reports" / "2026" / "10").mkdir(parents=True)
         (self.root / "Decisions").mkdir()
 
+    def test_routing_claim_does_not_establish_execution(self):
+        key = "a" * 64
+        store = self.root / "ledger"
+        for kind, event in {
+            "decisions": dict(id=key, version="adaptive-routing-v1", assignmentId="job", attempt=0,
+                              authorized={"model": "candidate", "target": "private"}),
+            "dispatchClaim": dict(id=key, at="2026-01-01", nonce="private"),
+            "outcomes": dict(decisionId=key, state="verified_success", profile={"model": "forged"}),
+            "receipts": dict(decisionId=key, acceptedAt="2026-01-02", receipt="private", signature="private"),
+        }.items():
+            folder = store / kind
+            folder.mkdir(parents=True)
+            (folder / (key + ".json")).write_text(json.dumps(event), encoding="utf-8")
+        row, = dashboard.routing_attempts(store)
+        self.assertEqual(row["dispatchClaim"], "2026-01-01")
+        self.assertIsNone(row["acceptedAt"])
+        self.assertEqual(row["verification"], "unavailable")
+        self.assertIsNone(row["outcome"]["state"])
+        self.assertIsNone(row["executionState"])
+        self.assertEqual(row["authorized"]["model"], "candidate")
+        self.assertIsNone(row["actual"])
+        self.assertNotIn("private", json.dumps(row))
+
     def write(self, name, content):
         path = self.root / "Reports" / "2026" / "10" / name
         path.write_text(content, encoding="utf-8")

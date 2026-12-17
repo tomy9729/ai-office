@@ -3,6 +3,7 @@
 const {isDeepStrictEqual} = require('node:util');
 const {resolveT3Selection} = require('./t3-model-selection.cjs');
 const {taskTypes} = require('../config/model-policy.json');
+const evidence = require('./routing-evidence.cjs');
 
 const header = 'AI Office delegation: ';
 const metadataFields = ['request', 'providerRestriction'];
@@ -14,7 +15,7 @@ const nonEmpty = value => typeof value === 'string' && value.trim().length > 0;
 const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 
 function validateT3Delegation({request, capabilities, target, role, providerRestriction, fallback}) {
-  const selection = resolveT3Selection(request, capabilities);
+  const selection = resolveT3Selection(request, capabilities, undefined, {live: true});
   if (selection.routing && role === 'review' && !['Reviewer', 'QA'].includes(selection.routing.role) &&
       ![...selection.taskTypes, selection.similarTaskType].some(type => codeReviewTypes.includes(type))) {
     throw new Error('A review delegation requires a review routing role or a code review task type.');
@@ -61,7 +62,11 @@ function validateT3Delegation({request, capabilities, target, role, providerRest
     if (selected !== first || fallback !== undefined) {
       throw new Error('Use the first ranked version 2 target and record prior attempts in request.routing.attempts.');
     }
-    return selected;
+    const decision = selection.routingDecision;
+    const recorded = decision?.id && decision.authorized && evidence.recordGuard(decision.id, decision.mode);
+    const routingEvaluationStatus = selection.routingEvaluationStatus ?? (decision?.id && !recorded ? 'unavailable' : undefined);
+    return {...selected, ...(recorded && {routingDecision: {id: decision.id, mode: decision.mode}}),
+      ...(routingEvaluationStatus && {routingEvaluationStatus})};
   }
   if (selected !== first || request.retryTier !== undefined) {
     if (!object(fallback) || selected.tier !== first.tier || fallback.tier !== selected.tier || !nonEmpty(fallback.reason)) {
@@ -93,4 +98,18 @@ function validateT3ToolInput(toolInput, capabilities) {
   return validateT3Delegation({...metadata, capabilities, target, role});
 }
 
-module.exports = {validateT3Delegation, validateT3ToolInput};
+function verifyResolved(approved, actual) {
+  if (!approved) return;
+  const expected = approved.target;
+  const confirmed = Array.isArray(actual.options) ? actual.options : [];
+  const options = Object.fromEntries(confirmed.map(({id, value}) => [id, value]));
+  const applies = approved.routingDecision?.mode === 'adaptive';
+  if (actual.instanceId !== expected.providerInstanceId || actual.model !== expected.model ||
+      !Object.entries(expected.options).every(([id, value]) => options[id] === value) ||
+      applies && (confirmed.length !== Object.keys(options).length || !isDeepStrictEqual(options, expected.options))) {
+    throw new Error('T3 resolved a different provider, model or reasoning option.');
+  }
+  if (applies) evidence.claim(approved.routingDecision.id);
+}
+
+module.exports = {validateT3Delegation, validateT3ToolInput, verifyResolved};
