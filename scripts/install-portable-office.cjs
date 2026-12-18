@@ -118,6 +118,7 @@ function registerHooks(runtime, agentsDir, settings, {previous = [], scriptsDir 
   if (runtime === 'codex') {
     const script = path.join(scriptsDir, 'spawn-model-guard.cjs');
     add('PreToolUse', {type: 'command', command: 'node ' + shellArgument(script)}, '^(Agent|.*spawn_agent)$');
+    add('Stop', {type: 'command', command: 'node ' + shellArgument(path.join(scriptsDir, 'codex-stop-guard.cjs'))});
   } else if (runtime === 'claude') {
     const handler = {type: 'command', command: 'node', args: [path.join(scriptsDir, hookScript), runtime, agentsDir]};
     add('SessionStart', handler);

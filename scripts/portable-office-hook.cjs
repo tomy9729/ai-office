@@ -82,7 +82,11 @@ function checkWorkspaceRole(type, input, configFolder) {
 }
 
 function checkAntigravity(input, agentsDirectory) {
-  const { Subagents } = input.toolCall.args ?? {};
+  const args = input.toolCall.args ?? {};
+  const Subagents = !Object.hasOwn(args, 'Subagents') &&
+    typeof args.TypeName === 'string' && typeof args.Prompt === 'string'
+    ? [args]
+    : args.Subagents;
   if (!Array.isArray(Subagents)) {
     if (t3Code) return;
     throw new Error('Expected a Subagents array in invoke_subagent.');

@@ -1,0 +1,86 @@
+{
+  "schemaVersion": 1,
+  "maxActiveWorkers": 2,
+  "hosts": ["codex", "claude", "antigravity"],
+  "roles": {
+    "Main": {
+      "enabled": false, "capacity": {"default": 1, "initial": 1, "upper": 1},
+      "kinds": ["coordination"], "modes": ["single"],
+      "limits": "One coordinator integrates required work; no delegated Main workers or duplicated final decisions.",
+      "model": {"selection": "per_task_existing", "preference": "none", "independence": "Preserve independent review and QA requirements."},
+      "authority": "User decisions and approvals remain with the user.", "evidence": "Required work, receipts and current results."
+    },
+    "Explorer": {
+      "enabled": true, "stage": "investigation", "capacity": {"default": 1, "initial": 2, "upper": 3},
+      "kinds": ["find_file_or_code", "find_symbol_usage", "list_changed_files", "summarize_git_diff", "existing_flow_analysis", "task_dependency_analysis", "long_code_or_document_analysis"],
+      "modes": ["split", "same_procedure_distinct_inputs", "approved_independent_read_only"],
+      "limits": "Grounded read-only investigation with disjoint questions or explicit corroboration; no edits or test execution.",
+      "model": {"selection": "per_task_existing", "preference": "same_eligible_profile", "independence": "Corroboration uses separate workers; model requirements still apply to every task."},
+      "authority": "Only an explicitly authorized leader may dispatch selected leaves.", "evidence": "Source, revision, scoped findings and limitations."
+    },
+    "Planner": {
+      "enabled": false, "capacity": {"default": 1, "initial": 1, "upper": 2},
+      "kinds": ["simple_execution_plan", "implementation_plan", "requirements_gap_review", "detailed_feature_design", "complex_requirements_analysis", "wide_change_strategy"],
+      "modes": ["split", "same_target_independent_review"],
+      "limits": "One author owns the approved plan; a separate reviewer may independently review the same version. No duplicate authors or user decisions.",
+      "model": {"selection": "per_task_existing", "preference": "same_eligible_profile", "independence": "Independent review and applicable user requirements take priority over model preference."},
+      "authority": "Direct plan discussion and approval.", "evidence": "Approved plan version, review and user approval."
+    },
+    "Debugger": {
+      "enabled": false, "capacity": {"default": 1, "initial": 1, "upper": 2},
+      "kinds": ["test_failure_analysis", "general_build_failure_analysis", "complex_bug_analysis", "hard_to_reproduce_bug_analysis"],
+      "modes": ["split", "same_procedure_distinct_inputs", "same_target_independent_review"],
+      "limits": "Separate hypotheses or evidence; no competing edits, unsafe repeated reproduction or unplanned test execution.",
+      "model": {"selection": "per_task_existing", "preference": "same_eligible_profile", "independence": "A task-specific independent comparison overrides model preference."},
+      "authority": "No implementation or planned test execution.", "evidence": "Reproduction and root-cause evidence."
+    },
+    "Implementer": {
+      "enabled": false, "capacity": {"default": 1, "initial": 1, "upper": 2},
+      "kinds": ["prescribed_single_file_change", "general_function", "general_bug_fix", "related_multi_file_change", "complex_single_file_change"],
+      "modes": ["split", "same_procedure_distinct_inputs"],
+      "limits": "Only independently owned changes with disjoint files and dependencies; shared files and coupled changes stay sequential.",
+      "model": {"selection": "per_task_existing", "preference": "same_eligible_profile", "independence": "Each task must meet its own required capability and user constraints."},
+      "authority": "No test planning or formal execution.", "evidence": "Changed files, behavior and limitations."
+    },
+    "Reviewer": {
+      "enabled": false, "capacity": {"default": 1, "initial": 2, "upper": 3},
+      "kinds": ["general_code_review", "deep_important_code_review"],
+      "modes": ["split", "same_target_independent_review"],
+      "limits": "Independent review scopes or explicitly requested corroboration; no duplicate execution or final QA.",
+      "model": {"selection": "per_task_existing", "preference": "same_eligible_profile", "independence": "Existing independent review policy overrides any shared-model preference."},
+      "authority": "No execution or final quality judgment.", "evidence": "Reviewed version and findings."
+    },
+    "TestPlanner": {
+      "enabled": false, "capacity": {"default": 1, "initial": 1, "upper": 2},
+      "kinds": ["general_test_plan", "detailed_feature_test_design"],
+      "modes": ["split", "same_target_independent_review"],
+      "limits": "Separate case areas or independently review one plan; one owner reconciles case IDs and ordering.",
+      "model": {"selection": "per_task_existing", "preference": "same_eligible_profile", "independence": "Independent review overrides model preference when required."},
+      "authority": "No execution or product code modification.", "evidence": "Versioned cases, order and expectations."
+    },
+    "TestExecutor": {
+      "enabled": true, "stage": "test", "capacity": {"default": 1, "initial": 2, "upper": 4},
+      "kinds": ["run_tests", "run_lint", "run_build", "run_prescribed_command"],
+      "modes": ["split", "same_procedure_distinct_inputs", "approved_planned_repetition"],
+      "limits": "Run only approved cases with explicit parallel groups, isolated resources and preserved order; uncertain side effects are unavailable.",
+      "model": {"selection": "per_task_existing", "preference": "same_eligible_profile", "independence": "Each task's required tools and explicit constraints override model preference."},
+      "authority": "Only an explicitly authorized leader may dispatch selected leaves.", "evidence": "Approved plan, current version and observed case results."
+    },
+    "QA": {
+      "enabled": false, "capacity": {"default": 1, "initial": 1, "upper": 3},
+      "kinds": ["cross_agent_consistency_validation", "deep_core_system_verification"],
+      "modes": ["split", "same_target_independent_review"],
+      "limits": "One final quality owner with up to two evidence reviewers; no duplicate final decision or unplanned execution.",
+      "model": {"selection": "per_task_existing", "preference": "same_eligible_profile", "independence": "Existing QA independence rules override shared-model preference."},
+      "authority": "No replacement of planning or execution.", "evidence": "Versioned requirements and results."
+    },
+    "Specialist": {
+      "enabled": false, "capacity": {"default": 0, "initial": 1, "upper": 3},
+      "kinds": ["long_code_or_document_analysis", "complex_technical_comparison", "deep_security_analysis"],
+      "modes": ["split", "same_procedure_distinct_inputs", "same_target_independent_review"],
+      "limits": "Optional specialists answer distinct questions or explicitly requested independent comparisons; no unassigned edits.",
+      "model": {"selection": "per_task_existing", "preference": "same_eligible_profile", "independence": "Specialist capability and requested independence override model preference."},
+      "authority": "No implementation without delegation.", "evidence": "Sources, facts and uncertainties."
+    }
+  }
+}

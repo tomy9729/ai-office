@@ -135,6 +135,11 @@ test('Antigravity startup and registered role models share the task policy', t =
   });
   const spec = {TypeName: 'office-explorer-flash', Prompt: prompt, Role: 'Explorer'};
   assert.equal(delegate(spec).decision, 'allow');
+  const delegateSingle = spec => emit({
+    hookEventName: 'PreToolUse', toolCall: {name: 'invoke_subagent', args: spec},
+  });
+  assert.equal(delegateSingle(spec).decision, 'allow');
+  assert.equal(delegateSingle({...spec, TypeName: 'office-explorer-pro'}).decision, 'deny');
   const workspaceRoles = path.join(agents, '..', 'workspace', '.agents', 'agents');
   fs.mkdirSync(workspaceRoles, {recursive: true});
   fs.writeFileSync(path.join(workspaceRoles, spec.TypeName + '.md'), 'local override');
@@ -257,6 +262,16 @@ for (const [host, files] of Object.entries(hosts)) {
     assert.match(read(entry), /office-core.*SKILL\.md/);
     assert.ok(fs.existsSync(artifact));
     if (settings) assert.deepEqual(JSON.parse(read(settings)).personal, unrelated.personal);
+    if (host === 'codex') {
+      const installed = JSON.parse(read(settings));
+      assert.equal(installed.hooks.Stop.length, 1);
+      assert.match(installed.hooks.Stop[0].hooks[0].command, /codex-stop-guard\.cjs/);
+      const edited = JSON.parse(read(settings));
+      edited.hooks.Stop[0].hooks[0].command += ' --altered';
+      fs.writeFileSync(settings, JSON.stringify(edited));
+      assert.match(run('doctor').error, /Conflict: local change/);
+      fs.writeFileSync(settings, JSON.stringify(installed));
+    }
     assert.equal(run('init').changed, 0);
     assert.equal(run('doctor').changed, 0);
     assert.match(run('update').error, /--user-requested/);
@@ -267,6 +282,7 @@ for (const [host, files] of Object.entries(hosts)) {
       current.personal.later = true;
       const group = {hooks: [{type: 'command', command: 'user-command'}]};
       current[host === 'antigravity' ? 'ai-office' : 'hooks'].PreToolUse.push(group);
+      if (host === 'codex') current.hooks.Stop.push(group);
       fs.writeFileSync(settings, JSON.stringify(current));
     }
     assert.equal(run('doctor').changed, 0);
@@ -277,7 +293,9 @@ for (const [host, files] of Object.entries(hosts)) {
       const retained = JSON.parse(read(settings));
       assert.deepEqual(retained.personal, {keep: true, later: true});
       const hooks = retained[host === 'antigravity' ? 'ai-office' : 'hooks'];
-      assert.deepEqual(hooks, {PreToolUse: [{hooks: [{type: 'command', command: 'user-command'}]}]});
+      const personalHook = {hooks: [{type: 'command', command: 'user-command'}]};
+      assert.deepEqual(hooks, host === 'codex' ? {PreToolUse: [personalHook], Stop: [personalHook]} :
+        {PreToolUse: [personalHook]});
     }
     assert.match(run('doctor').error, /not initialized/);
   });
@@ -287,7 +305,7 @@ function copyCheckout(dir) {
   for (const pathname of [
     'hosts', 'skills/office-core/SKILL.md', 'roles', 'config/portable-office-models.json',
     'scripts/install/setup.cjs', 'scripts/install-portable-office.cjs', 'scripts/spawn-model-guard.cjs',
-    'scripts/portable-office-hook.cjs',
+    'scripts/portable-office-hook.cjs', 'scripts/codex-stop-guard.cjs',
   ]) {
     const target = path.join(dir, pathname);
     fs.mkdirSync(path.dirname(target), {recursive: true});
@@ -295,6 +313,29 @@ function copyCheckout(dir) {
   }
   return path.join(dir, 'scripts', 'install', 'setup.cjs');
 }
+
+test('Codex updates an existing managed profile with the Stop hook and rolls back', t => {
+  const profile = workspace(t);
+  const run = profileRun(profile, 'codex');
+  const initialized = run('init');
+  assert.equal(initialized.action, 'init', initialized.error);
+  const hooksPath = path.join(profile, 'hooks.json');
+  const statePath = path.join(profile, '.ai-office-install', 'state.json');
+  const hooks = JSON.parse(fs.readFileSync(hooksPath, 'utf8'));
+  delete hooks.hooks.Stop;
+  fs.writeFileSync(hooksPath, JSON.stringify(hooks));
+  const state = JSON.parse(fs.readFileSync(statePath, 'utf8'));
+  state.managed['hooks.json'] = state.managed['hooks.json'].filter(hook => hook.event !== 'Stop');
+  fs.writeFileSync(statePath, JSON.stringify(state));
+  const previousHooks = fs.readFileSync(hooksPath, 'utf8');
+  assert.match(run('doctor').error, /Update required/);
+  const updated = run('update', '--user-requested');
+  assert.equal(updated.action, 'update', updated.error);
+  assert.match(JSON.parse(fs.readFileSync(hooksPath, 'utf8')).hooks.Stop[0].hooks[0].command, /codex-stop-guard\.cjs/);
+  assert.equal(run('doctor').changed, 0);
+  assert.equal(run('rollback').action, 'rollback');
+  assert.equal(fs.readFileSync(hooksPath, 'utf8'), previousHooks);
+});
 
 test('explicit update replaces relocated hooks, installs changed roles and rolls back one version', t => {
   const dir = workspace(t);

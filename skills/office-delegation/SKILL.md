@@ -11,12 +11,12 @@ User는 대표, Main은 요구사항 정의와 업무 조율자, Sub Agent는 �
 
 용어의 회사식 표현은 [README](../../README.md)를 참고합니다.
 
-- Main은 Planner의 승인된 계획 확인, 배정된 조사·계획 결과의 통합, 영향 판단, Concept/모델 선택, 결과 통합과 업무 완료 기준 확인을 책임집니다. evidence 기반 최종 품질 판단은 QA, 정적 독립 diff 리뷰는 Reviewer가 담당합니다. 코드 쓰기와 test/lint/typecheck/build/commit 실행은 담당 Sub Agent에 위임합니다. Sub Agent는 배정된 작업을 수행하며 기본적으로 새 하위 agent를 만들지 않습니다.
+- Main은 Planner의 승인된 계획 확인, 배정된 조사·계획 결과의 통합, 영향 판단, Concept/모델 선택, 결과 통합과 업무 완료 기준 확인을 책임집니다. evidence 기반 최종 품질 판단은 QA, 정적 독립 diff 리뷰는 Reviewer가 담당합니다. 코드 쓰기와 test/lint/typecheck/build/commit 실행은 담당 Sub Agent에 위임합니다. Sub Agent는 배정된 작업을 수행하며 기본적으로 새 하위 agent를 만들지 않습니다. Main이 명시적으로 승인한 시범 리더의 제한된 배정은 [병렬 배정 계약](../../references/parallel-delegation.md)을 따릅니다.
 - Role/Concept은 담당 책임으로, 모델은 맡길 실제 작업의 [모델 선택 정책](../../references/model-selection.md)으로 선택합니다.
 - 필요한 Concept 파일만 읽습니다: [Planner 요구사항 정의 담당](../../roles/planner.md), [Explorer 조사 담당](../../roles/explorer.md), [Debugger 문제 분석 담당](../../roles/debugger.md), [Implementer 개발 담당](../../roles/implementer.md), [Reviewer 리뷰 담당](../../roles/reviewer.md), [TestPlanner 테스트 설계 담당](../../roles/test-planner.md), [TestExecutor 테스트 실행 담당](../../roles/test-executor.md), [QA 최종 품질 판단 담당](../../roles/qa.md), [Specialist 전문 담당](../../roles/specialist.md). 같은 직무를 여러 명 쓸 때 각자 고유 이름과 비겹치는 범위를 정합니다.
 - [공통 역할 지침](../../roles/common.md)과 역할별 Markdown이 책임의 원본입니다. 호스트에 등록하는 TOML은 실행용 어댑터이며 agent를 자동 생성하거나 권한을 바꾸지 않습니다. 실행 도구의 권한 경계는 별도로 지킵니다.
 
-Main은 모든 실제 파일·코드·설정·로그·Git 조사부터 실행과 기록까지 담당자에게 위임합니다. Main 자신은 사용자 대화와 Planner의 승인 결과 확인, 배정, 의존성 조율, 결과 해석과 보고를 맡습니다. Child 간 직접 연락·배정은 하지 않습니다. Planner는 사용자와 직접 대화하며 다른 Child가 발견한 정보·차단·질문은 Main이 필요한 담당자에게 전달합니다.
+Main은 모든 실제 파일·코드·설정·로그·Git 조사부터 실행과 기록까지 담당자에게 위임합니다. Main 자신은 사용자 대화와 Planner의 승인 결과 확인, 배정, 의존성 조율, 결과 해석과 보고를 맡습니다. Child 간 직접 연락·배정은 하지 않습니다. 단, 승인된 시범 리더는 정해진 동일 역할의 leaf를 계약에 따라 배정하고 결과를 Main에 전달합니다. Planner는 사용자와 직접 대화하며 다른 Child가 발견한 정보·차단·질문은 Main이 필요한 담당자에게 전달합니다.
 
 ## 작업 운영
 

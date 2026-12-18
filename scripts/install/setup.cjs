@@ -47,7 +47,7 @@ function ownedHooks(host, value) {
   const scope = value[host === 'antigravity' ? 'ai-office' : 'hooks'];
   if (scope === undefined) return [];
   settingsObject(scope, 'Hook scope');
-  const script = host === 'codex' ? 'spawn-model-guard.cjs' : 'portable-office-hook.cjs';
+  const scripts = host === 'codex' ? ['spawn-model-guard.cjs', 'codex-stop-guard.cjs'] : ['portable-office-hook.cjs'];
   const found = [];
   for (const [event, groups] of Object.entries(scope)) {
     if (!Array.isArray(groups)) continue;
@@ -55,7 +55,7 @@ function ownedHooks(host, value) {
       const handlers = Array.isArray(group?.hooks) ? group.hooks : [group];
       for (const handler of handlers) {
         if ([handler?.command, ...(Array.isArray(handler?.args) ? handler.args : [])]
-          .some(part => typeof part === 'string' && part.includes(script))) {
+          .some(part => typeof part === 'string' && scripts.some(script => part.includes(script)))) {
           found.push({event, matcher: group?.matcher ?? null, handler});
         }
       }
@@ -79,7 +79,7 @@ function desiredFiles(host, profile) {
   const core = path.join(root, 'skills', 'office-core', 'SKILL.md');
   const guide = path.join(root, 'hosts', host, 'HOST.md');
   const scripts = host === 't3-code' ? ['start-t3-office.ps1', 't3-office-preload.mjs']
-    : [host === 'codex' ? 'spawn-model-guard.cjs' : 'portable-office-hook.cjs'];
+    : host === 'codex' ? ['spawn-model-guard.cjs', 'codex-stop-guard.cjs'] : ['portable-office-hook.cjs'];
   for (const source of [core, guide, ...scripts.map(file => path.join(root, 'scripts', file))]) {
     if (!fs.statSync(source).isFile()) throw new Error('Missing installation source: ' + source);
   }

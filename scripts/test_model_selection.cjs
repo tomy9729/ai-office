@@ -407,6 +407,48 @@ test('stage requires accepted predecessors and a matching distinct role receipt'
   assert.equal(enter([assignment], stale).status, 'READY');
 });
 
+test('non-pilot stages retain multiple distinct assignments and all results flow to later stages', () => {
+  const input = request('T5');
+  const evidence = evidenceEvents(input, {...baseEvidence, review: [row('reviewer-1'), row('reviewer-2')]});
+  const assignment = agentId => ({role: 'Reviewer', tier: 'T3', model: 'candidate',
+    receipt: {stage: 'review', role: 'Reviewer', model: 'candidate', agentId}});
+  const first = assignment('reviewer-1');
+  const second = assignment('reviewer-2');
+  const enter = assignments => office.stage({id: 'review', request: input, evidence, assignments});
+  assert.equal(enter([first, second]).status, 'READY');
+  assert.ok(enter([first, first]).pending.includes('Reviewer'));
+  assert.equal(office.complete({request: input, evidence}).status, 'COMPLETED');
+
+  const missingReview = {...evidence, test_plan: [{...evidence.test_plan[0], after: [evidence.review[0].eventId]}]};
+  const incomplete = office.complete({request: input, evidence: missingReview});
+  assert.equal(incomplete.unfinished.some(step => step.step === 'review'), false);
+  assert.ok(incomplete.unfinished.some(step => step.step === 'test_plan'));
+  const reused = {role: 'TestPlanner', tier: 'T3', model: 'candidate',
+    receipt: {stage: 'test_plan', role: 'TestPlanner', model: 'candidate', agentId: 'reviewer-2'}};
+  assert.ok(office.stage({id: 'test_plan', request: input, evidence, assignments: [reused]}).pending.includes('TestPlanner'));
+  assert.equal(office.stage({id: 'approval', request: input, evidence, assignments: 'ignored'}).status, 'READY');
+  assert.equal(office.stage({id: 'integration', request: input, evidence, assignments: [{}, {}]}).status, 'READY');
+});
+
+test('legacy host-unknown Explorer and TestExecutor stages keep multiple distinct assignments', () => {
+  const input = request('T5');
+  for (const [id, role, version, next] of [
+    ['investigation', 'Explorer', 'plan-2', 'plan'], ['test', 'TestExecutor', 'diff-2', 'qa'],
+  ]) {
+    const evidence = evidenceEvents(input, {...baseEvidence, [id]: [row('agent-1', version), row('agent-2', version)]});
+    const assignment = agentId => ({role, tier: 'T3', model: 'candidate',
+      receipt: {stage: id, role, model: 'candidate', agentId}});
+    const first = assignment('agent-1');
+    const enter = assignments => office.stage({id, request: input, evidence, assignments});
+    assert.equal(enter([first, assignment('agent-2')]).status, 'READY');
+    assert.ok(enter([first, first]).pending.includes(role));
+    assert.equal(office.complete({request: input, evidence}).status, 'COMPLETED');
+    const missingAfter = {...evidence, [next]: [{...evidence[next][0],
+      after: evidence[next][0].after.filter(eventId => eventId !== evidence[id][1].eventId)}]};
+    assert.ok(office.complete({request: input, evidence: missingAfter}).unfinished.some(step => step.step === next));
+  }
+});
+
 test('completion rejects missing joins and does not accept replayed event IDs', () => {
   const input = request('T5');
   const current = evidenceEvents(input, baseEvidence);
@@ -437,12 +479,17 @@ test('Core commit, push and authorized PR evidence are completion steps', () => 
     .gates.some(gate => gate.id === 'pr'), false);
 });
 
-test('recording failure preserves completed work and follows configured recording scope', () => {
+test('recording failure preserves completed work and follows configured recording scope', t => {
   const input = request('T1');
   assert.equal(finish(input, baseEvidence).recording_status, 'NOT_APPLICABLE');
   const evidence = {...baseEvidence, report: [row('main')], index: [row('main')],
     decision: [row('main')], dashboard: [row('main', undefined, {status:'blocked'})]};
-  const recording = {workspace: 'existing-root', decisionRequired: true};
+  const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'office-report-'));
+  t.after(() => fs.rmSync(workspace, {recursive: true, force: true}));
+  const reportPath = path.join('Reports', '2026', '12', 'AO-1-work.md');
+  fs.mkdirSync(path.dirname(path.join(workspace, reportPath)), {recursive: true});
+  fs.writeFileSync(path.join(workspace, reportPath), '---\nticket: AO-1\n---\n# Work\n');
+  const recording = {workspace, ticket: 'AO-1', reportPath, decisionRequired: true};
   const result = finish(input, evidence, recording);
   assert.equal(result.work_status, 'COMPLETED');
   assert.equal(result.recording_status, 'BLOCKED');
@@ -454,6 +501,25 @@ test('recording failure preserves completed work and follows configured recordin
   assert.equal(finish(input, evidence, recording).status, 'BLOCKED');
   evidence.dashboard.push(row('main', undefined, {resolves: ['dashboard-0']}));
   assert.equal(finish(input, evidence, recording).status, 'COMPLETED');
+});
+
+test('completion requires a matching report even with a blank workspace override', t => {
+  const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'office-report-'));
+  t.after(() => fs.rmSync(workspace, {recursive: true, force: true}));
+  const reportPath = path.join('Reports', '2026', '12', 'AO-1-work.md');
+  const file = path.join(workspace, reportPath);
+  fs.mkdirSync(path.dirname(file), {recursive: true});
+  const input = request('T1', {settings: {project: {ai_office_workspace: workspace}}});
+  const evidence = {...baseEvidence, report: [row('main')], index: [row('main')], dashboard: [row('main')]};
+  const recording = {workspace: ' ', ticket: 'AO-1', reportPath};
+  assert.equal(finish(input, evidence, recording).recording_status, 'PARTIAL');
+  fs.writeFileSync(file, '---\nticket: AO-2\n---\n');
+  assert.equal(finish(input, evidence, recording).status, 'PARTIAL');
+  fs.writeFileSync(file, '---\nticket: AO-1\n---\n');
+  assert.equal(finish(input, evidence, recording).status, 'COMPLETED');
+  assert.equal(finish(input, evidence, {...recording, reportPath: '../outside.md'}).status, 'PARTIAL');
+  const events = evidenceEvents(input, baseEvidence);
+  assert.equal(office.stage({id: 'approval', request: input, evidence: events}).status, 'READY');
 });
 
 test('skills load only the baseline and triggered entries, covering eleven canonical paths', () => {

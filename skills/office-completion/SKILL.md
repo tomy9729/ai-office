@@ -7,6 +7,10 @@ description: 결과를 통합하고 PR 적용 여부와 업무·기록·전체 �
 
 최종 버전이 확정되면 `node scripts/workflow/office.cjs complete input.json`에 최신 `plan` 결과 또는 같은 입력 형식의 `request` 중 하나와 `evidence`·`recording`을 전달합니다. `evidence`의 키는 `gates[].id` 또는 기록 단계 ID이며 값은 관측 결과 배열입니다. 모든 행에 비어 있지 않은 고유 `eventId`를 부여하고 실제 `status`, `actor`, `proof`와 해당 단계가 요구하는 `version`·`check`를 담습니다. 통과 행의 `after`에는 적용되는 모든 직전 필수 단계에서 수락된 증거의 `eventId`를 넣습니다. 통과 행이 같은 단계·버전의 열린 `blocked` 또는 `fail`을 해소할 때는 해당 `eventId`를 `resolves`에 명시합니다. 필수 검사별 증거는 같은 `check`의 실패나 차단을 연결합니다. 선행 단계 또는 해소할 지적이 없으면 해당 배열을 생략할 수 있습니다. `skipped` 행은 열린 지적을 해소하지 않습니다. PR 결과에는 `url` 또는 `prId`와 `sourceBranch`·`targetBranch`를 함께 전달합니다. `recording`에는 적용되는 Workspace 경로(`workspace`)와 결정 기록 필요 여부(`decisionRequired`)를 포함합니다. `unfinished`와 `recordingPending`을 확인해 미완료·차단 단계부터 복구하고, 현재 증거의 `work_status`·`recording_status`·`status`를 보고에 사용합니다.
 
+병렬 추적 실행은 같은 상태 디렉터리에서 현재 `runId`·버전·`taskStages`를 포함한 `plan` 또는 `request`를 사용합니다. 추적 단계의 각 증거 행에는 등록된 `taskId`와 `attempt`, 해당 접수의 `receiptId`, 실제 receipt의 `agentId`와 일치하는 `actor`, 현재 `version`을 함께 넣습니다. 등록된 모든 작업의 최신 시도가 통과하고 열린 실패·차단이 해소되어야 그 단계가 완료됩니다. `complete`가 반환한 `runId`와 `runSchemaVersion`을 현재 실행과 대조합니다. 저장된 실행 상태는 증거 자체를 대신하지 않으므로 별도로 보관한 증거를 다시 전달합니다. 상세 순서는 [병렬 위임](../../references/parallel-delegation.md)을 따릅니다.
+
+기록 대상 업무의 최종 판정에는 `recording.ticket`과 `recording.reportPath`를 전달합니다. 설정된 Workspace의 `Reports/YYYY/MM`에 있는 실제 Markdown 파일과 YAML 티켓을 검증합니다. Project·User 설정으로 확정된 Workspace를 우선합니다. 경로는 Workspace 기준 상대 경로 또는 절대 경로를 사용합니다. Codex에서 실행 계획을 등록한 턴은 기록 완료 증거가 있을 때 종료할 수 있습니다. 기록을 실제로 저장할 수 없으면 업무 상태와 기록 차단 사유를 밝힙니다.
+
 변경 버전 `v2`에서 리뷰 재검토로 지적을 해소하는 `evidence` 예시입니다. 다른 단계 증거는 해당 단계 ID로 같은 객체에 추가합니다.
 
 ```json
